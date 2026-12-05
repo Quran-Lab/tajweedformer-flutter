@@ -1,3 +1,9 @@
+## 4.2.0 (2026-12-05)
+
+With `quranlab_tajweedformer` 4.2.0, over the native SDKs 4.1.0: the whole reference data of each ayah, updates of the
+model that never stop a working app, and one ayah search per take (a take your app reports with `reportRecited` during
+the take, or within 30 seconds after it ends, is counted from your app's range). No change to the microphone helper.
+
 ## 4.1.0 (2026-11-28)
 
 With `quranlab_tajweedformer` 4.1.0, which adds Windows, Linux and the web. The helper runs there through `record`'s

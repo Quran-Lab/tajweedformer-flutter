@@ -9,6 +9,11 @@ import ai.quranlab.tajweedformer.TajweedFrame
 import ai.quranlab.tajweedformer.TajweedHead
 import ai.quranlab.tajweedformer.TajweedHeads
 import ai.quranlab.tajweedformer.TajweedModel
+import ai.quranlab.tajweedformer.TajweedReferenceCrossAyah
+import ai.quranlab.tajweedformer.TajweedReferenceForm
+import ai.quranlab.tajweedformer.TajweedReferenceMadd
+import ai.quranlab.tajweedformer.TajweedReferenceUnitFlags
+import ai.quranlab.tajweedformer.TajweedReferenceWord
 import ai.quranlab.tajweedformer.TajweedToken
 
 /**
@@ -70,6 +75,52 @@ internal object Sdk {
         heads = heads(c.heads),
         decoded = encoder.decoded(dec(c.decoded), c.firstFrame),
     )
+
+    // ---- the reference data (SDK 4.1.0, contract section 43): the records as the canonical JSON of 43.5.4 ----
+
+    private fun form(f: TajweedReferenceForm): Map<String, Any?> = linkedMapOf(
+        "start" to Wire.spelling(f.start.name),
+        "end" to Wire.spelling(f.end.name),
+        "mode" to Wire.spelling(f.mode.name),
+        "crossAyah" to f.crossAyah,
+        "wajh" to f.wajh,
+        "units" to f.units,
+    )
+
+    private fun flags(f: TajweedReferenceUnitFlags): Map<String, Any?> = linkedMapOf(
+        "geminate" to f.geminate,
+        "qalqalahSite" to f.qalqalahSite,
+        "qalqalah" to f.qalqalah,
+        "ghunna" to f.ghunna,
+        "tafkheem" to f.tafkheem,
+    )
+
+    private fun madd(m: TajweedReferenceMadd): Map<String, Any?> = linkedMapOf(
+        "unit" to m.unit,
+        "maddClass" to Wire.spelling(m.maddClass.name),
+        "kind" to Wire.spelling(m.kind.name),
+        "allowed" to m.allowed,
+        "accepted" to m.accepted,
+        "canonical" to m.canonical,
+        "maddLetter" to m.maddLetter,
+    )
+
+    private fun word(w: TajweedReferenceWord): Map<String, Any?> = linkedMapOf(
+        "index" to w.index,
+        "offset" to w.offset,
+        "units" to w.units,
+        "flags" to w.flags.map(::flags),
+        "madd" to w.madd.map(::madd),
+        "forms" to w.forms.map(::form),
+        "stoppableAfter" to w.stoppableAfter,
+    )
+
+    /** `reference.words(surah, ayah)` as the canonical JSON Dart reads the records from. */
+    fun referenceWords(words: List<TajweedReferenceWord>): String = Wire.json(words.map(::word))
+
+    /** `reference.crossAyah(surah, ayah)` as the canonical JSON. */
+    fun referenceCrossAyah(c: TajweedReferenceCrossAyah): String =
+        Wire.json(linkedMapOf("previous" to c.previous.map(::form), "next" to c.next.map(::form)))
 
     /** A read-only list of [list] read through [map]. */
     private class View<S, T>(private val list: List<S>, private val map: (S) -> T) : AbstractList<T>() {

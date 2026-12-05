@@ -1,14 +1,16 @@
 group = "ai.quranlab.tajweedformer.flutter"
-version = "4.1.0"
+version = "4.2.0"
 
 // The Android SDK this plugin wraps, from Maven Central, through its public API only. EXACTLY this version: the
 // plugin is built and tested against it. Change it only together with a build and the plugin's tests against the new
 // version.
-val tajweedformerVersion = "4.0.5"
+val tajweedformerVersion = "4.1.0"
 
 // A local Maven folder that holds ai.quranlab:tajweedformer before Maven Central does (a release candidate built with
 // the Core's production release, or CI's build with the Core's test release): QURANLAB_MAVEN=<folder> or
-// -Pquranlab.maven=<folder>. Only Quran Lab's group is taken from it. Unset: Maven Central.
+// -Pquranlab.maven=<folder>; `local` is this machine's mavenLocal() (~/.m2/repository), where `gradlew
+// publishToMavenLocal` in tajweedformer-sdk-android puts an unpublished SDK. Only Quran Lab's group is taken from it.
+// Unset: Maven Central.
 val quranlabMaven: String? = (findProperty("quranlab.maven") as String?) ?: System.getenv("QURANLAB_MAVEN")?.takeIf { it.isNotBlank() }
 
 // A release candidate's AAR file, built from tajweedformer-sdk-android before it has a version of its own on Maven
@@ -35,9 +37,13 @@ allprojects {
     repositories {
         quranlabAar?.let { aar -> flatDir { dirs(aar.parentFile) } }
         quranlabMaven?.let { folder ->
-            maven {
-                url = uri(file(folder))
-                content { includeGroup("ai.quranlab") }
+            if (folder == "local") {
+                mavenLocal { content { includeGroup("ai.quranlab") } }
+            } else {
+                maven {
+                    url = uri(file(folder))
+                    content { includeGroup("ai.quranlab") }
+                }
             }
         }
         google()

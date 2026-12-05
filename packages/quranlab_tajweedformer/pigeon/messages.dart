@@ -453,6 +453,19 @@ abstract class TajweedHostApi {
   @async
   UnitsMessage referenceUnits(int surah, int ayah);
 
+  /// The ayah's words (native SDK 4.1.0, contract 43.5.1) as the canonical JSON of 43.5.4: a JSON array of the words,
+  /// keys in the contract's order, enums in their JSON spelling. The Dart side reads the records from it.
+  @async
+  String referenceWords(int surah, int ayah);
+
+  /// The ayah's cross-ayah forms (43.5.2) as the canonical JSON: `{"previous":[...],"next":[...]}`.
+  @async
+  String referenceCrossAyah(int surah, int ayah);
+
+  /// The wajh names of the pack (43.5.3), in id order.
+  @async
+  List<String> referenceNames();
+
   @async
   SharingStateMessage sharingState();
 

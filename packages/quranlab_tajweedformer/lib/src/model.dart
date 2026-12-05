@@ -5,6 +5,7 @@ import 'bridge.dart';
 import 'errors.dart';
 import 'messages.g.dart';
 import 'output.dart';
+import 'reference.dart';
 import 'session.dart';
 
 /// One verified model build on this device, with the engine loaded. Made by `client.model()` and by nothing
@@ -208,16 +209,29 @@ class TajweedCalibration {
   static double? _number(Object? v) => v is num ? v.toDouble() : null;
 }
 
-/// The expected units of each ayah, as data: a lookup by surah and ayah. The SDK never aligns them with a take.
+/// The reference data of each ayah, as data for the app's own judge: a lookup by surah and ayah. The SDK never
+/// aligns it with a take, never compares it with what was heard and never reads it itself.
+///
+/// [units] gives an ayah's expected units. Native SDK 4.1.0 adds the whole record of an ayah from Quran Lab's public
+/// reference pack: [words] (each word's units, what is expected at each unit, its madd entries and every legal form
+/// at waqf and in wasl), [crossAyah] and [names]. The records come from quran-g2p and the quran-tajweed-phonetics
+/// dataset, which gives each ruling's sources. [fetch] downloads the pack once per install (about 1 MB); it stays
+/// when the models are removed.
+///
+/// `model.reference` is non-null when the signed config names a pack for the model's tokens, when such a pack is on
+/// the device, or when the model's build ships its own table.
 class TajweedReference {
   TajweedReference._();
 
   Bridge get _bridge => Bridge.instance;
 
-  /// Whether the table is on this device.
+  /// Whether the reference data is on this device: the pack the signed config names, or, with none named, the
+  /// build's own table (or a pack already stored for the model's tokens).
   Future<bool> isDownloaded() => guarded(() => _bridge.api.referenceIsDownloaded());
 
-  /// Downloads and verifies the table, once. Later calls return at once.
+  /// Downloads and verifies the reference data, once. With the pack on the device it makes no request. A failure is
+  /// `reference_missing`, with `cause.errorCode` `pack_download` (the pack's bytes could not be had) or
+  /// `pack_mismatch` (they did not check, or the pack is for another model's tokens); nothing is stored then.
   Future<void> fetch() => guarded(() => _bridge.api.referenceFetch());
 
   /// The unit ids of an ayah and the index of the first unit of each word. `reference_missing` before [fetch];
@@ -226,6 +240,22 @@ class TajweedReference {
         final m = await _bridge.api.referenceUnits(surah, ayah);
         return TajweedAyahUnits(List.unmodifiable(m.units), List.unmodifiable(m.wordStarts));
       });
+
+  /// The ayah's phonetic words, in order (native SDK 4.1.0). Read from the reference pack; the first call of
+  /// [words], [crossAyah] or [names] reads the pack (about 9 MB held until the model closes), later calls are
+  /// lookups. `invalid_argument` for a surah or ayah that does not exist; `reference_missing` when no pack is usable,
+  /// with `cause.errorCode` `pack_download` (call [fetch] first) or `pack_mismatch`.
+  Future<List<TajweedReferenceWord>> words(int surah, int ayah) =>
+      guarded(() async => referenceWordsOf(await _bridge.api.referenceWords(surah, ayah)));
+
+  /// The forms read in wasl across the ayah's two boundaries (native SDK 4.1.0): the forms of [words] whose
+  /// `crossAyah` is true, by side. The errors of [words].
+  Future<TajweedReferenceCrossAyah> crossAyah(int surah, int ayah) =>
+      guarded(() async => referenceCrossAyahOf(await _bridge.api.referenceCrossAyah(surah, ayah)));
+
+  /// The wajh names the pack uses, in id order (native SDK 4.1.0): the values a [TajweedReferenceForm.wajh] takes.
+  /// The errors of [words].
+  Future<List<String>> names() => guarded(() async => List.unmodifiable(await _bridge.api.referenceNames()));
 }
 
 /// One ayah's expected units ([units], with the word bar between words as the table has it) and where each word

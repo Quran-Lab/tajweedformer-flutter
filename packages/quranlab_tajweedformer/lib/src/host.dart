@@ -31,6 +31,9 @@ abstract interface class TajweedHost {
   Future<bool> referenceIsDownloaded();
   Future<void> referenceFetch();
   Future<UnitsMessage> referenceUnits(int surah, int ayah);
+  Future<String> referenceWords(int surah, int ayah);
+  Future<String> referenceCrossAyah(int surah, int ayah);
+  Future<List<String>> referenceNames();
   Future<SharingStateMessage> sharingState();
   Future<void> sharingSetOn(bool on);
   Future<bool> sharingAsk();

@@ -1,3 +1,49 @@
+## 4.2.0 (2026-12-05)
+
+Over TajweedFormer for Android 4.1.0, TajweedFormer for iOS 4.1.0 and, on Windows and Linux, TajweedFormer for Windows
+and Linux (the C SDK) 4.1.0, each at exactly that version; on the web over the web SDK 4.1.0, which Quran Lab serves at
+the same address. The whole reference data of each ayah, and updates of the model that never stop a working app. No
+change is needed in an app: the reference data's calls and types are additions.
+
+- **The whole reference data.** `model.reference.words(surah, ayah)` gives the ayah's phonetic words, in order: each
+  word's units in the canonical reading, what the reference expects at each unit (`TajweedReferenceUnitFlags`: shadda,
+  the qalqalah site and its class, ghunna, tafkheem, each class the index of the head of the same name), its madd
+  entries (`TajweedReferenceMadd`: the class, fixed or free, the counts the rules allow, the counts a judge accepts and
+  the count of the canonical reading), every legal form of the word at waqf and in wasl (`TajweedReferenceForm`: rawm
+  and sukun included, each with its khilaf wajh), and whether a stop may follow it.
+  `model.reference.crossAyah(surah, ayah)` gives the forms read in wasl across the ayah's two boundaries
+  (`TajweedReferenceCrossAyah`), and `model.reference.names()` the wajh names. The enums are `TajweedMaddClass`,
+  `TajweedMaddKind`, `TajweedFormStart`, `TajweedFormEnd` and `TajweedFormMode`. `units()` is unchanged.
+  - The records come from quran-g2p and the quran-tajweed-phonetics dataset, which gives each ruling's sources. They
+    are read from Quran Lab's public reference pack, which `model.reference.fetch()` downloads once per install (about
+    1 MB) and `client.removeModels()` keeps. The first of the three calls reads the pack (about 9 MB held until the
+    model closes); later calls are lookups.
+  - The SDK never judges, aligns or compares with these records: your app's judge does.
+  - `model.reference` is non-null whenever Quran Lab names a pack for the model. Under the native SDKs 4.0 it was null
+    for a model build that ships no reference table of its own.
+  - A missing or bad pack is `reference_missing`, with `error.cause.errorCode` `pack_download` (the pack is not on the
+    device yet: call `fetch()`, or its download failed) or `pack_mismatch` (its bytes did not check, or it is for
+    another model). A surah or ayah the Quran does not have is `invalid_argument`.
+- **An update never stops a working app.** A newer build of the model downloads beside the one in use while the
+  learner goes on reciting. It becomes the build `client.model()` opens only after it has opened in a trial on the
+  device, and only at a later `client.model()` (after `model.close()` or at the next start), with no request on the
+  learner's path. A build that fails its trial is not used, and the one in use stays until Quran Lab names another;
+  anything else (no network, a take, little memory or storage) only puts the update off. No outcome of a trial reaches
+  your app. The plugin keeps no model of its own: `client.model()` asks the native SDK whenever no model is open.
+- **One ayah search per take.** A take reported with `session.reportRecited(...)` during the take, or within 30 seconds
+  after it ends (before the next take starts and before the client is closed), is counted from the range your app
+  reports, and the SDK runs no ayah search of its own for it. A take with no report by then is searched once. Report a
+  take as soon as your app knows where the learner recited. The plugin hands the report to the native SDK as it is.
+- The anonymous daily totals now say how many times each ayah was recited, per app and day, from the takes the SDK
+  searched itself (never from `reportRecited`). No audio, and no user or device identifier, is sent. Nothing to do in
+  Dart.
+- **Windows and Linux** over the C SDK 4.1.0 and its Core 4.1.0-c4, whose clock follows Quran Lab's signed time: a
+  machine whose clock runs ahead or behind no longer has a fresh model key refused as expired.
+  `model.reference.fetch()` while a take runs returns without an error: the build's own table downloads then and is
+  installed when the take ends.
+- **The web**: on a page whose loader is older than the web SDK 4.1.0, `words()`, `crossAyah()` and `names()` are
+  `runtime_unsupported`. Quran Lab updates the loader at its address; a reload takes the new one.
+
 ## 4.1.0 (2026-11-28)
 
 Windows, Linux and the web, with the same Dart API as on Android and iOS: the same calls, the same messages, the same

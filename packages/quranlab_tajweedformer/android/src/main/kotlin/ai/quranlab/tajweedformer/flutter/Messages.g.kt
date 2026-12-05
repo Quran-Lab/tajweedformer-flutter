@@ -1885,6 +1885,15 @@ interface TajweedHostApi {
   suspend fun referenceIsDownloaded(): Boolean
   suspend fun referenceFetch()
   suspend fun referenceUnits(surah: Long, ayah: Long): UnitsMessage
+  /**
+   * The ayah's words (native SDK 4.1.0, contract 43.5.1) as the canonical JSON of 43.5.4: a JSON array of the words,
+   * keys in the contract's order, enums in their JSON spelling. The Dart side reads the records from it.
+   */
+  suspend fun referenceWords(surah: Long, ayah: Long): String
+  /** The ayah's cross-ayah forms (43.5.2) as the canonical JSON: `{"previous":[...],"next":[...]}`. */
+  suspend fun referenceCrossAyah(surah: Long, ayah: Long): String
+  /** The wajh names of the pack (43.5.3), in id order. */
+  suspend fun referenceNames(): List<String>
   suspend fun sharingState(): SharingStateMessage
   suspend fun sharingSetOn(on: Boolean)
   suspend fun sharingAsk(): Boolean
@@ -2248,6 +2257,63 @@ interface TajweedHostApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.referenceUnits(surahArg, ayahArg))
+              } catch (exception: Throwable) {
+                MessagesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.quranlab_tajweedformer.TajweedHostApi.referenceWords$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val surahArg = args[0] as Long
+            val ayahArg = args[1] as Long
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.referenceWords(surahArg, ayahArg))
+              } catch (exception: Throwable) {
+                MessagesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.quranlab_tajweedformer.TajweedHostApi.referenceCrossAyah$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val surahArg = args[0] as Long
+            val ayahArg = args[1] as Long
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.referenceCrossAyah(surahArg, ayahArg))
+              } catch (exception: Throwable) {
+                MessagesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.quranlab_tajweedformer.TajweedHostApi.referenceNames$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.referenceNames())
               } catch (exception: Throwable) {
                 MessagesPigeonUtils.wrapError(exception)
               }

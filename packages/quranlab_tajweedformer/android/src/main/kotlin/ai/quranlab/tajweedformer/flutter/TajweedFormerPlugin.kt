@@ -255,6 +255,23 @@ class TajweedFormerPlugin : FlutterPlugin, ActivityAware, TajweedHostApi {
         UnitsMessage(units, Wire.wordStarts(units, model().tokens.wordBar))
     }
 
+    // SDK 4.1.0: the first of these reads the reference pack (a few MB), so off the main thread
+
+    override suspend fun referenceWords(surah: Long, ayah: Long): String = sdk {
+        val r = reference()
+        withContext(Dispatchers.IO) { Sdk.referenceWords(r.words(surah.toInt(), ayah.toInt())) }
+    }
+
+    override suspend fun referenceCrossAyah(surah: Long, ayah: Long): String = sdk {
+        val r = reference()
+        withContext(Dispatchers.IO) { Sdk.referenceCrossAyah(r.crossAyah(surah.toInt(), ayah.toInt())) }
+    }
+
+    override suspend fun referenceNames(): List<String> = sdk {
+        val r = reference()
+        withContext(Dispatchers.IO) { r.names() }
+    }
+
     // ---- sharing ----
 
     override suspend fun sharingState(): SharingStateMessage = sdk {

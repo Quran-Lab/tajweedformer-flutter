@@ -55,16 +55,17 @@ Copy the setup prompt from [sdk.quranlab.ai](https://sdk.quranlab.ai) and paste 
 ## At a glance
 
 - **What it is:** one Flutter plugin, `quranlab_tajweedformer`, for Android, iOS, Windows, Linux and the web. It is a
-  thin layer over Quran Lab's SDKs 4.0 and carries no copy of any: on Android it depends on Maven
-  `ai.quranlab:tajweedformer` 4.0.5, on iOS on the Swift package `Quran-Lab/tajweedformer-apple` 4.0.5, on Windows and
-  Linux on the C SDK `Quran-Lab/tajweedformer-c` 4.0.3 (exactly these versions, the ones it is built and tested with),
+  thin layer over Quran Lab's SDKs 4.1 and carries no copy of any: on Android it depends on Maven
+  `ai.quranlab:tajweedformer` 4.1.0, on iOS on the Swift package `Quran-Lab/tajweedformer-apple` 4.1.0, on Windows and
+  Linux on the C SDK `Quran-Lab/tajweedformer-c` 4.1.0 (exactly these versions, the ones it is built and tested with),
   and on the web on Quran Lab's hosted loader; it uses only their public API. The Dart API has the native
   SDKs' names and shapes: a `TajweedClient` (the app's key, one per process), a `TajweedModel` (a verified model
   on the device), a `TajweedSession` (one take), the `TajweedHeads` (the model's output) and the `TajweedBackend`
   (the CPU engine or the device's accelerator). Every failure is one Dart type, `TajweedError`, with the native
   SDK's code, message, fix and docs link.
 - **Inference only:** the SDK gives the model's output and judges nothing. What an app needs for a judge of its own
-  ships as read-only data (`model.calibration`, `model.reference`).
+  ships as read-only data (`model.calibration`, and `model.reference`: each ayah's units, words, madd entries and legal
+  forms at waqf and in wasl).
 - **The microphone:** `model.listen()` uses the native SDK's own microphone (interruptions, route changes and the
   app leaving the foreground included), so the plugin itself needs no audio package. An app that captures audio
   itself pushes 16-bit or float PCM into `model.session()`. The optional package `quranlab_tajweedformer_record`
@@ -96,7 +97,7 @@ Flutter's Swift Package Manager integration (on by default since Flutter 3.44; o
 | | |
 | - | - |
 | **Key** | A key from [sdk.quranlab.ai](https://sdk.quranlab.ai): an apps key for your app's Android package name and iOS bundle id, a desktop key for Windows and Linux, a web key for your site's origins. On the Android emulator and the iOS Simulator, a development key: Quran Lab leases the Core's emulator and Simulator builds to development keys only. |
-| **Android** | Android 8.0 (API 26) or later: `minSdk = 26`. Phones and tablets are `arm64-v8a` and `armeabi-v7a`; `x86_64` runs the CPU engine only, on the emulator and x86 Chromebooks. The plugin brings `ai.quranlab:tajweedformer:4.0.5`; do not add it yourself. On your key's page, under "Signing certificates (SHA-256)", add the app signing key certificate and the upload key certificate: until you do, your installs are not hardware-verified for your app. At 4.0's launch every phone runs the Core's CPU engine. |
+| **Android** | Android 8.0 (API 26) or later: `minSdk = 26`. Phones and tablets are `arm64-v8a` and `armeabi-v7a`; `x86_64` runs the CPU engine only, on the emulator and x86 Chromebooks. The plugin brings `ai.quranlab:tajweedformer:4.1.0`; do not add it yourself. On your key's page, under "Signing certificates (SHA-256)", add the app signing key certificate and the upload key certificate: until you do, your installs are not hardware-verified for your app. At 4.0's launch every phone runs the Core's CPU engine. |
 | **iOS** | iOS 15 or later on Apple silicon (devices and the arm64 simulator), Xcode 16 or later, and Flutter's Swift Package Manager integration (the Apple SDK ships only as a Swift package). `NSMicrophoneUsageDescription` in `Info.plist`. The App Attest capability: with it an install is hardware-verified, may use the Neural Engine, and uploads shared recordings. Exclude x86_64 from Simulator builds (`EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64`): the Core is arm64 only. |
 | **Windows** | Windows 10 or later, x64, with Visual Studio's C++ tools. The plugin bundles the C SDK's release (`tajweedformer.dll`, the Core `qlcore.dll`, `libwinpthread-1.dll`, checked by SHA-256) beside your program. An app without a package identity passes `TajweedClientOptions(appId: ...)`, the id registered for its desktop key. The C SDK has no microphone: `model.listen()` is `runtime_unsupported`; capture with `quranlab_tajweedformer_record` or push your own audio. The model runs on the Core's CPU engine. |
 | **Linux** | x86-64. The plugin builds the C SDK from its public source at its release tag, over the Core's published `qlcore.so`: the build machine needs git and the libcurl and OpenSSL 3 development files. The app id is the runner's GTK application id. No microphone and the CPU engine only, as on Windows. |
@@ -196,6 +197,45 @@ sampleRate)` does it for audio the app already has; `pace: TajweedPace.fast` fee
 it. The take ends with `TajweedEnded(sourceEnd)`. This is how an example, a test or an emulator shows real output
 with no microphone.
 
+## Data for your own judge
+
+The SDK gives the model's output and judges nothing. What a judge of your own needs comes as read-only data:
+
+- `model.calibration`: the thresholds and weights Quran Lab measured for this model, exactly as the model ships them.
+- `model.reference`: the reference data of each ayah, by surah and ayah. `units(surah, ayah)` gives the ayah's
+  expected units (`model.tokens` ids, the word bar between words) and where each word starts.
+  `words(surah, ayah)` gives each `TajweedReferenceWord`: its `units` in the canonical reading, its `flags` (one
+  `TajweedReferenceUnitFlags` per unit: `geminate`, `qalqalahSite`, and the classes `qalqalah`, `ghunna` and
+  `tafkheem`, each the index of the head of the same name), its `madd` entries (`TajweedReferenceMadd`: `maddClass`,
+  `kind`, the counts `allowed` and `accepted`, the `canonical` count, `maddLetter`), every legal form of the word in
+  `forms` (`TajweedReferenceForm`: `start` ibtida or wasl, `end` waqf or wasl, `mode` plain, sukun, rawm or ishmam,
+  `crossAyah`, the khilaf `wajh`, its `units`) and `stoppableAfter`. `crossAyah(surah, ayah)` gives the forms read in
+  wasl across the ayah's two boundaries (`previous` and `next`), and `names()` the wajh names.
+
+```dart
+final reference = model.reference!;
+await reference.fetch();                     // once per install, about 1 MB; removeModels() keeps it
+final words = await reference.words(2, 255); // List<TajweedReferenceWord>
+final sides = await reference.crossAyah(2, 255);
+```
+
+The records come from quran-g2p and the quran-tajweed-phonetics dataset, which gives each ruling's sources. They are
+read from Quran Lab's public reference pack: `fetch()` downloads it once (about 1 MB), and the first of `words`,
+`crossAyah` and `names` reads it (about 9 MB held until the model closes). The SDK never judges, aligns or compares
+with these records: your app's judge does. A missing or bad pack is `reference_missing`, with `cause.errorCode`
+`pack_download` (call `fetch()` first, or its download failed) or `pack_mismatch`; a surah or ayah the Quran does not
+have is `invalid_argument`.
+
+## Where the learner recited
+
+`session.reportRecited(surah: ..., ayahFrom: ..., ayahTo: ...)` tells the SDK where the learner recited in a take,
+for your app's statistics at sdk.quranlab.ai, with your judge's `outcome` and `perAyah` when it judged them. The SDK
+searches a take for its ayahs at most once, and not at all when your app reports it: a take reported during the take,
+or within 30 seconds after it ends (before the next take starts and before the client is closed), is counted from
+your app's range. A take with no report by then is searched once, and a later report starts no search. So report a
+take as soon as your app knows where the learner recited. The plugin hands the report to the native SDK as it is.
+The anonymous count of each ayah in the daily statistics comes only from the takes the SDK searched itself.
+
 ## The client and the model
 
 - `TajweedClient.create(key, options: ...)` makes the process's one client. The same key again gives the same
@@ -221,6 +261,11 @@ with no microphone.
   in the background, and opening the model never waits for that. An attested install (Android: the phone's hardware
   Key Attestation, or Play Integrity on a phone without it; iOS: App Attest) is hardware-verified, the class that may
   use the device's accelerator.
+- **An update never stops a working app.** A newer build of the model downloads beside the one in use while the
+  learner goes on reciting. It becomes the build `client.model()` opens only after it has opened in a trial on the
+  device, and only at a later `client.model()` (after `model.close()`, or at the next start). A build that fails its
+  trial is not used; anything else only puts the update off. Nothing of it reaches your app: no call waits for it and
+  no error comes from it.
 - **`needs_connection`** from `client.model()` means the SDK needs to reach Quran Lab to continue; an answer from a
   server that is a failure is `download_failed`. A model already open keeps running until it is closed.
 - There is no option for any of it: what the app sees is the model opening, or the errors above.
@@ -287,7 +332,7 @@ own switch, for every app (a platform not offered yet, or an incident), never th
 
 | | Android | iOS | Windows | Linux | Web |
 |-|-|-|-|-|-|
-| SDK underneath | Android SDK 4.0.5 | Apple SDK 4.0.5 | C SDK 4.0.3 | C SDK 4.0.3, built from source | web SDK 4, hosted loader |
+| SDK underneath | Android SDK 4.1.0 | Apple SDK 4.1.0 | C SDK 4.1.0 | C SDK 4.1.0, built from source | web SDK 4.1, hosted loader |
 | Key | apps key | apps key | desktop key | desktop key | web key |
 | `model.listen()` (microphone) | yes | yes | no: `runtime_unsupported` | no: `runtime_unsupported` | yes |
 | Engine | CPU; the NPU with LiteRT (optional) | CPU; the Neural Engine on attested installs | CPU | CPU | CPU (WebAssembly) |
@@ -322,7 +367,7 @@ arm64 only (devices and the Apple silicon Simulator): add `EXCLUDED_ARCHS[sdk=ip
 builds x86_64.
 
 **Windows.** Windows 10 or later, x64, with Visual Studio's C++ tools (as for any Flutter Windows app). The plugin
-calls TajweedFormer for Windows and Linux (the C SDK, `Quran-Lab/tajweedformer-c` 4.0.3) through `dart:ffi` and
+calls TajweedFormer for Windows and Linux (the C SDK, `Quran-Lab/tajweedformer-c` 4.1.0) through `dart:ffi` and
 bundles its release beside your program: `tajweedformer.dll`, the Core `qlcore.dll` and `libwinpthread-1.dll`, checked
 by SHA-256 at build time. Use a desktop key. An app with a package identity (MSIX) is known by its package family
 name; an app without one passes the id registered for the key: `TajweedClientOptions(appId: '...')`, else
@@ -414,6 +459,10 @@ says why and how to check an older Flutter with a fresh app).
 lease, the download, the 35 conformance clips against the Core gate's file, an error report); its header says
 which files it reads from the app's own folder. CI runs everything else on Quran Lab's Linux runner.
 
+Before the native SDKs a release wraps are published, each platform's build takes a local copy of its SDK through
+its own switch: `QURANLAB_C_SDK` (a folder with the C SDK's libraries), `QURANLAB_MAVEN=local` (the Android SDK in the
+machine's Maven local) and `QURANLAB_APPLE_SDK` (a folder named `tajweedformer-apple` holding the Apple SDK's package).
+
 `dart run pigeon --input pigeon/messages.dart` regenerates the three channel files after a change of the interface.
 The iOS side builds on a Mac: `flutter build ios --simulator` in `example/`. The desktop and web builds:
 `flutter build windows`, `flutter build linux` and `flutter build web` in `example/`. With `QURANLAB_C_SDK` set to the
@@ -421,6 +470,25 @@ folder of a built example's DLLs (Windows: also on `PATH`), `flutter test test/f
 bindings against the C SDK's own library.
 
 ## Status
+
+4.2.0 on pub.dev (`quranlab_tajweedformer` and `quranlab_tajweedformer_record`), over the Android SDK 4.1.0 (Maven
+Central), the Apple SDK 4.1.0 (its tag 4.1.0), on Windows and Linux the C SDK 4.1.0, and on the web the hosted web SDK
+4.1.0 that Quran Lab serves since 2026-12-05. Every pin names a published release. On 2026-12-05:
+
+- Windows: the end-to-end test passes against Quran Lab's servers over the published C SDK 4.1.0 (the pinned release
+  zip, its Core 4.1.0-c4): the 35 conformance clips identical to the Core gate's, the 41 reference vectors byte for
+  byte, every ayah of the pack (all 6,236, the vectors' total size and FNV-1a), `reportRecited` during and after a
+  take, the pack kept by `removeModels()`. The app's bundle test passes over the same release.
+- Linux (x86-64, Debian 13): the end-to-end test passes against Quran Lab's servers over the C SDK built from its tag
+  4.1.0 and the published Core 4.1.0-c4, with the same checks; the bindings test passes against the bundle's libraries.
+- Android: the end-to-end test passes on the emulator over `ai.quranlab:tajweedformer` 4.1.0 from Maven Central (its
+  SHA-256 as Central lists it): the 35 clips identical, the reference checks with every ayah, the report,
+  `microphone_denied` with its cause. The Kotlin unit tests replay the 41 vectors through the Android SDK's own records.
+- iOS: the end-to-end test passes over the Apple SDK's tag 4.1.0 (its Core from its checksum) on the iOS Simulator and
+  on an iPhone 15 Pro Max: the 35 clips identical, the reference checks with every ayah, the report, the pack kept,
+  `microphone_denied` and `storage_failed` with their causes.
+- The web: the same reference checks, every ayah included, the report and the pack downloaded once, over the web SDK
+  4.1.0's bundle in Chrome and in Chromium.
 
 4.1.0 on pub.dev (`quranlab_tajweedformer` and `quranlab_tajweedformer_record`), over the Android SDK 4.0.5, the
 Apple SDK 4.0.5 and, on Windows and Linux, the C SDK 4.0.3. Every change is built and tested on Android in apps on the

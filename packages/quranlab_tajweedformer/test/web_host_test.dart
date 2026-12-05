@@ -4,6 +4,7 @@
 @TestOn('browser')
 library;
 
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
@@ -11,10 +12,12 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quranlab_tajweedformer/quranlab_tajweedformer.dart';
 import 'package:quranlab_tajweedformer/src/messages.g.dart';
+import 'package:quranlab_tajweedformer/src/reference.dart';
 import 'package:quranlab_tajweedformer/src/web/web_host.dart';
 import 'package:web/web.dart' as web;
 
 import 'fixtures/errors_40_cases.g.dart';
+import 'fixtures/reference_vectors.g.dart';
 
 JSObject obj(Map<String, Object?> m) {
   final o = JSObject();
@@ -38,6 +41,9 @@ JSAny? js(Object? v) => switch (v) {
     };
 
 JSPromise<JSAny?> resolved(Object? v) => Future<JSAny?>.value(js(v)).toJS;
+
+/// JSON text as the JS value the frame gives (its reader's canonical JSON, parsed).
+JSAny? parsed(String json) => globalContext.getProperty<JSObject>('JSON'.toJS).callMethod<JSAny?>('parse'.toJS, json.toJS);
 
 /// A JS async iterable over [items], then done.
 JSObject iterable(List<JSObject> items) {
@@ -93,6 +99,9 @@ class Loader {
   JSObject? createdWith;
   Object? rejectModelWith;
 
+  /// The model's `reference` (web SDK 4.1.0, contract section 43), or null for none.
+  JSObject? reference;
+
   void install() {
     session = obj({'backend': backend()});
     session.setProperty('chunks'.toJS,
@@ -143,6 +152,7 @@ class Loader {
       return resolved(session);
     }).toJS);
     model.setProperty('close'.toJS, (() => resolved(null)).toJS);
+    if (reference != null) model.setProperty('reference'.toJS, reference);
 
     final sharing = obj({'isAvailable': true, 'isOn': false, 'recoveryCode': null})
       ..setProperty('ask'.toJS, (() => resolved(null)).toJS)
@@ -334,5 +344,67 @@ void main() {
   test('diagnose is the web SDK\'s report as JSON', () async {
     await host.createClient('qlk_v1_web', ClientOptionsMessage());
     expect(TajweedDiagnosis.fromJson(await host.diagnose()).sdkVersion, '4.0.2');
+  });
+
+  group('the reference data (web SDK 4.1.0, contract section 43)', () {
+    /// The loader's `model.reference` of 4.1.0, answering each vector as the frame does (its reader's JSON, parsed).
+    JSObject reference41(Loader loader) {
+      final r = obj({'isDownloaded': true});
+      (int, int, String) vector(JSNumber s, JSNumber a) =>
+          referenceVectors.firstWhere((v) => v.$1 == s.toDartInt && v.$2 == a.toDartInt);
+      String part(String v, String key) => jsonEncode((jsonDecode(v) as Map<String, Object?>)[key]);
+      r.setProperty('fetch'.toJS, (() {
+        loader.calls.add('fetch');
+        return resolved(null);
+      }).toJS);
+      r.setProperty('words'.toJS, ((JSNumber s, JSNumber a) {
+        loader.calls.add('words ${s.toDartInt}:${a.toDartInt}');
+        return Future<JSAny?>.value(parsed(part(vector(s, a).$3, 'words'))).toJS;
+      }).toJS);
+      r.setProperty('crossAyah'.toJS, ((JSNumber s, JSNumber a) {
+        return Future<JSAny?>.value(parsed(part(vector(s, a).$3, 'crossAyah'))).toJS;
+      }).toJS);
+      r.setProperty('names'.toJS, (() => resolved(referenceNames)).toJS);
+      return r;
+    }
+
+    test('every vector through the loader\'s records serialises back to its bytes (43.5.4); names() as given', () async {
+      globalContext.delete('__quranlabTajweedFormerFlutter'.toJS);
+      loader = Loader();
+      loader
+        ..reference = reference41(loader)
+        ..install();
+      await host.createClient('qlk_v1_web', ClientOptionsMessage());
+      final m = await host.model(null, null);
+      expect(m.hasReference, isTrue);
+      expect(await host.referenceIsDownloaded(), isTrue);
+      await host.referenceFetch();
+      for (final (surah, ayah, bytes) in referenceVectors) {
+        final words = referenceWordsOf(await host.referenceWords(surah, ayah));
+        final cross = referenceCrossAyahOf(await host.referenceCrossAyah(surah, ayah));
+        expect('${referenceAyahJson(surah, ayah, words, cross)}\n', bytes, reason: '$surah:$ayah');
+      }
+      expect(loader.calls, containsAllInOrder(['fetch', 'words 1:1', 'words 114:6']));
+      expect(await host.referenceNames(), referenceNames);
+    });
+
+    test('a loader before 4.1.0 (no words, crossAyah or names) is runtime_unsupported with what to do; units() works',
+        () async {
+      final r = obj({'isDownloaded': true});
+      r.setProperty('units'.toJS, ((JSNumber s, JSNumber a) => resolved({'units': [3, 1, 5], 'words': [0, 0, 1], 'wordCount': 2})).toJS);
+      globalContext.delete('__quranlabTajweedFormerFlutter'.toJS);
+      loader = Loader()
+        ..reference = r
+        ..install();
+      await host.createClient('qlk_v1_web', ClientOptionsMessage());
+      await host.model(null, null);
+      final u = await host.referenceUnits(1, 1);
+      expect(u.units, [3, 1, 5]);
+      expect(u.wordStarts, [0, 2]);
+      for (final call in [() => host.referenceWords(1, 1), () => host.referenceCrossAyah(1, 1), host.referenceNames]) {
+        final e = await call().then<Object>((_) => 'none', onError: (Object e) => e);
+        expect(e, isA<TajweedError>().having((e) => e.code, 'code', TajweedErrorCode.runtimeUnsupported));
+      }
+    });
   });
 }

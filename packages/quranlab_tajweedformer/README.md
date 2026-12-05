@@ -2,7 +2,7 @@
 
 TajweedFormer V4 for Flutter on Android, iOS, Windows, Linux and the web: recitation audio in, the model's output
 out while the learner recites. On the device, offline after the first download, and free. One plugin over Quran Lab's
-SDKs 4.0: Maven `ai.quranlab:tajweedformer` on Android, the Swift package `tajweedformer-apple` on iOS, the C SDK
+SDKs 4.1: Maven `ai.quranlab:tajweedformer` on Android, the Swift package `tajweedformer-apple` on iOS, the C SDK
 `tajweedformer-c` on Windows and Linux, and Quran Lab's hosted loader on the web.
 
 ## Install
@@ -51,6 +51,13 @@ yet, `lease` when the model is on the device and needs Quran Lab's answer to ope
   The optional package `quranlab_tajweedformer_record` captures the microphone with the `record` plugin. On Windows
   and Linux the C SDK has no microphone: `listen()` is `runtime_unsupported` there, and this is the way.
 - **No microphone:** `model.listenFrom(model.sampleClips.first)` runs a sample recitation through the same path.
+- **Data for your own judge:** `model.calibration`, and `model.reference`: for each ayah its `units()`, and its
+  `words()` (each word's units, what is expected at each unit, its madd entries with the counts allowed and accepted,
+  every legal form at waqf and in wasl), `crossAyah()` and `names()`. The records come from quran-g2p and the
+  quran-tajweed-phonetics dataset; `reference.fetch()` downloads them once (about 1 MB) and `removeModels()` keeps them.
+  The SDK never judges, aligns or compares with them: your judge does.
+- **Where the learner recited:** `session.reportRecited(...)` during the take, or within 30 seconds after it ends
+  (before the next take), is counted from your app's range, and the SDK runs no ayah search of its own for that take.
 - **Recitation sharing:** the SDK shows Quran Lab's own consent sheet; every learner is asked, the choice is theirs,
   and there is nothing to switch on or off. `client.sharing.openSettings()` shows the learner's settings.
 - **Analytics and error reports** are anonymous and always on, with no option; only Quran Lab can switch them off.
