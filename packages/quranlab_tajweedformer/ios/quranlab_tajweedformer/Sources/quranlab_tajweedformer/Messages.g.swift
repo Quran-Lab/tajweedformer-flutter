@@ -1824,6 +1824,13 @@ protocol TajweedHostApi {
   func referenceIsDownloaded() async throws -> Bool
   func referenceFetch() async throws
   func referenceUnits(surah: Int64, ayah: Int64) async throws -> UnitsMessage
+  /// The ayah's words (native SDK 4.1.0, contract 43.5.1) as the canonical JSON of 43.5.4: a JSON array of the words,
+  /// keys in the contract's order, enums in their JSON spelling. The Dart side reads the records from it.
+  func referenceWords(surah: Int64, ayah: Int64) async throws -> String
+  /// The ayah's cross-ayah forms (43.5.2) as the canonical JSON: `{"previous":[...],"next":[...]}`.
+  func referenceCrossAyah(surah: Int64, ayah: Int64) async throws -> String
+  /// The wajh names of the pack (43.5.3), in id order.
+  func referenceNames() async throws -> [String]
   func sharingState() async throws -> SharingStateMessage
   func sharingSetOn(on: Bool) async throws
   func sharingAsk() async throws -> Bool
@@ -2158,6 +2165,61 @@ class TajweedHostApiSetup {
       }
     } else {
       referenceUnitsChannel.setMessageHandler(nil)
+    }
+    /// The ayah's words (native SDK 4.1.0, contract 43.5.1) as the canonical JSON of 43.5.4: a JSON array of the words,
+    /// keys in the contract's order, enums in their JSON spelling. The Dart side reads the records from it.
+    let referenceWordsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.quranlab_tajweedformer.TajweedHostApi.referenceWords\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      referenceWordsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let surahArg = args[0] as! Int64
+        let ayahArg = args[1] as! Int64
+        Task { @MainActor in
+          do {
+            let result = try await api.referenceWords(surah: surahArg, ayah: ayahArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      referenceWordsChannel.setMessageHandler(nil)
+    }
+    /// The ayah's cross-ayah forms (43.5.2) as the canonical JSON: `{"previous":[...],"next":[...]}`.
+    let referenceCrossAyahChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.quranlab_tajweedformer.TajweedHostApi.referenceCrossAyah\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      referenceCrossAyahChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let surahArg = args[0] as! Int64
+        let ayahArg = args[1] as! Int64
+        Task { @MainActor in
+          do {
+            let result = try await api.referenceCrossAyah(surah: surahArg, ayah: ayahArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      referenceCrossAyahChannel.setMessageHandler(nil)
+    }
+    /// The wajh names of the pack (43.5.3), in id order.
+    let referenceNamesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.quranlab_tajweedformer.TajweedHostApi.referenceNames\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      referenceNamesChannel.setMessageHandler { _, reply in
+        Task { @MainActor in
+          do {
+            let result = try await api.referenceNames()
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      referenceNamesChannel.setMessageHandler(nil)
     }
     let sharingStateChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.quranlab_tajweedformer.TajweedHostApi.sharingState\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {

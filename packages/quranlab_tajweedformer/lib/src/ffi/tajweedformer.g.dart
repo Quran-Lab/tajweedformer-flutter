@@ -190,7 +190,9 @@ class TfBindings {
         int Function(ffi.Pointer<TfClient>, ffi.Pointer<TfPrefetchOptions>)
       >();
 
-  /// Removes the model files (never the consent state or the sharing queue). Close the Model first.
+  /// Removes the model files (never the consent state or the sharing queue). Close the Model first. A model update's work
+  /// ends first; when one of its steps is still ending after 10 seconds, nothing is removed and the call returns
+  /// TF_ERR_STORAGE_FAILED (busy: call it again), as it does while a Model of these files is open.
   int tf_client_remove_models(ffi.Pointer<TfClient> c) {
     return _tf_client_remove_models(c);
   }
@@ -577,6 +579,12 @@ class TfBindings {
   late final _tf_model_info_json = _tf_model_info_jsonPtr
       .asFunction<ffi.Pointer<ffi.Char> Function(ffi.Pointer<TfModel>)>();
 
+  /// 4.1.0: tf_model_reference is NULL when the build has no table of its own and no reference pack names the model's
+  /// tokens (not an error). The reference pack is Quran Lab's public file of the whole table: the signed config names it,
+  /// and tf_reference_fetch downloads it once for the install (about 1 MB) and keeps it beside the model folders, so
+  /// tf_client_remove_models leaves it. With a pack named, the fetch downloads the pack only (no request when it is here);
+  /// with none named it fetches the build's own table, as before. tf_reference_units reads the build's own table when it
+  /// is on this device, else the pack (offline, no lease); the values are the same.
   ffi.Pointer<TfReference> tf_model_reference(ffi.Pointer<TfModel> m) {
     return _tf_model_reference(m);
   }
@@ -679,6 +687,36 @@ class TfBindings {
   late final _tf_model_version = _tf_model_versionPtr
       .asFunction<ffi.Pointer<ffi.Char> Function(ffi.Pointer<TfModel>)>();
 
+  int tf_reference_cross_ayah(
+    ffi.Pointer<TfReference> r,
+    int surah,
+    int ayah,
+    ffi.Pointer<TfReferenceCrossAyah> out,
+  ) {
+    return _tf_reference_cross_ayah(r, surah, ayah, out);
+  }
+
+  late final _tf_reference_cross_ayahPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<TfReference>,
+            ffi.Int,
+            ffi.Int,
+            ffi.Pointer<TfReferenceCrossAyah>,
+          )
+        >
+      >('tf_reference_cross_ayah');
+  late final _tf_reference_cross_ayah = _tf_reference_cross_ayahPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<TfReference>,
+          int,
+          int,
+          ffi.Pointer<TfReferenceCrossAyah>,
+        )
+      >();
+
   int tf_reference_fetch(ffi.Pointer<TfReference> r) {
     return _tf_reference_fetch(r);
   }
@@ -700,6 +738,34 @@ class TfBindings {
       );
   late final _tf_reference_is_downloaded = _tf_reference_is_downloadedPtr
       .asFunction<int Function(ffi.Pointer<TfReference>)>();
+
+  /// The wajh names the pack uses, in id order (printable ASCII); *names stays valid until the Model is closed.
+  int tf_reference_names(
+    ffi.Pointer<TfReference> r,
+    ffi.Pointer<ffi.Pointer<ffi.Pointer<ffi.Char>>> names,
+    ffi.Pointer<ffi.Int> count,
+  ) {
+    return _tf_reference_names(r, names, count);
+  }
+
+  late final _tf_reference_namesPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<TfReference>,
+            ffi.Pointer<ffi.Pointer<ffi.Pointer<ffi.Char>>>,
+            ffi.Pointer<ffi.Int>,
+          )
+        >
+      >('tf_reference_names');
+  late final _tf_reference_names = _tf_reference_namesPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<TfReference>,
+          ffi.Pointer<ffi.Pointer<ffi.Pointer<ffi.Char>>>,
+          ffi.Pointer<ffi.Int>,
+        )
+      >();
 
   /// TF_ERR_REFERENCE_MISSING before the fetch; TF_ERR_INVALID_ARGUMENT for a surah or ayah that does not exist.
   int tf_reference_units(
@@ -725,6 +791,36 @@ class TfBindings {
   late final _tf_reference_units = _tf_reference_unitsPtr
       .asFunction<
         int Function(ffi.Pointer<TfReference>, int, int, ffi.Pointer<TfUnits>)
+      >();
+
+  int tf_reference_words(
+    ffi.Pointer<TfReference> r,
+    int surah,
+    int ayah,
+    ffi.Pointer<TfReferenceWords> out,
+  ) {
+    return _tf_reference_words(r, surah, ayah, out);
+  }
+
+  late final _tf_reference_wordsPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Int Function(
+            ffi.Pointer<TfReference>,
+            ffi.Int,
+            ffi.Int,
+            ffi.Pointer<TfReferenceWords>,
+          )
+        >
+      >('tf_reference_words');
+  late final _tf_reference_words = _tf_reference_wordsPtr
+      .asFunction<
+        int Function(
+          ffi.Pointer<TfReference>,
+          int,
+          int,
+          ffi.Pointer<TfReferenceWords>,
+        )
       >();
 
   int tf_session_backend(ffi.Pointer<TfSession> s, ffi.Pointer<TfBackend> out) {
@@ -875,7 +971,8 @@ class TfBindings {
   /// App-reported counter: where the learner recited in this take (surah 1 to 114, 1 <= ayah_from <= ayah_to <= the
   /// surah's ayahs). At most one report per take: a second replaces the first. Counts only.
   /// SDK 4.0: the SDK counts the ayat of each take by itself; where it could not tell, it uses what the app reported
-  /// for that take; a take is never counted twice. No ayah number leaves the device, only daily totals.
+  /// for that take; a take is never counted twice. SDK 4.1.0: per-ayah counts per app and day are sent (how many of the
+  /// day's measured takes held each ayah; no audio, no user or device id), never for the app's reports.
   int tf_session_report_recited(
     ffi.Pointer<TfSession> s,
     int surah,
@@ -1224,11 +1321,33 @@ const int TF_EVENT_SPEECH_ENDED = 2;
 
 const int TF_EVENT_SPEECH_STARTED = 1;
 
+const int TF_FORM_ISHMAM = 3;
+
+const int TF_FORM_PLAIN = 0;
+
+const int TF_FORM_RAWM = 2;
+
+const int TF_FORM_SUKUN = 1;
+
+const int TF_MADD_CONSONANT_LENGTH = 5;
+
+const int TF_MADD_FIXED2 = 1;
+
+const int TF_MADD_FREE = 3;
+
+const int TF_MADD_KIND_FIXED = 0;
+
+const int TF_MADD_KIND_FREE = 1;
+
+const int TF_MADD_LAZIM = 4;
+
+const int TF_MADD_MUTTASIL = 2;
+
 const int TF_PACE_FAST = 1;
 
 const int TF_PACE_REAL_TIME = 0;
 
-const String TF_SDK_VERSION = '4.0.3';
+const String TF_SDK_VERSION = '4.1.0';
 
 /// The SDK asks the learner whether to share recitations (section Sharing). This library has no UI: the app shows
 /// its own sheet with these strings and reports the tap with tf_sharing_answer.
@@ -1593,7 +1712,7 @@ final class TfDecoded extends ffi.Struct {
 
 /// One structured report, safe to paste into an issue: no audio, text or identifiers.
 final class TfDiagnosis extends ffi.Struct {
-  /// "4.0.3"
+  /// "4.1.0"
   external ffi.Pointer<ffi.Char> sdk_version;
 
   /// the SDK release the signed config in force names, or NULL when it names none
@@ -2055,9 +2174,262 @@ final class TfRecitedOutcome extends ffi.Struct {
 }
 
 /// The expected units of each ayah: read-only data. SDK 4.0: the table is encrypted with the model and read by the
-/// Core; tf_reference_fetch is refused with TF_ERR_SESSION_OPEN while a take runs, and the first tf_reference_units
+/// Core; tf_reference_fetch answers TF_ERR_SESSION_OPEN while a take runs (4.1.0: "not now": the data is downloaded
+/// then and installed when the take ends), and the first tf_reference_units
 /// needs the model's key on this install (TF_ERR_NEEDS_CONNECTION when it needs Quran Lab to continue). TfUnits stays valid until the Model is closed.
 final class TfReference extends ffi.Opaque {}
+
+/// The forms read in wasl across the ayah's two boundaries: the forms of tf_reference_words whose cross_ayah is 1, in
+/// the same order, by side. An ayah of one word has both sides on that word.
+final class TfReferenceCrossAyah extends ffi.Struct {
+  @ffi.Int()
+  external int n_previous;
+
+  /// the first word's forms read on from the previous ayah (each ibtida 0); none for a
+  /// surah's first ayah
+  external ffi.Pointer<TfReferenceForm> previous;
+
+  @ffi.Int()
+  external int n_next;
+
+  /// the last word's forms read on into the next ayah (each waqf 0); none for its last
+  external ffi.Pointer<TfReferenceForm> next;
+
+  static ffi.Pointer<TfReferenceCrossAyah> $allocate(
+    ffi.Allocator $allocator, {
+    required int n_previous,
+    required ffi.Pointer<TfReferenceForm> previous,
+    required int n_next,
+    required ffi.Pointer<TfReferenceForm> next,
+  }) => $allocator<TfReferenceCrossAyah>()
+    ..ref.n_previous = n_previous
+    ..ref.previous = previous
+    ..ref.n_next = n_next
+    ..ref.next = next;
+}
+
+/// One legal form of a word. A legal recitation of an ayah takes one form per word, a word's waqf being 1 exactly when
+/// the next word's ibtida is 1.
+final class TfReferenceForm extends ffi.Struct {
+  /// 1: the form begins a reading (after a stop, or at the start); 0: it continues one
+  @ffi.Int()
+  external int ibtida;
+
+  /// 1: a stop follows the form; 0: the reading goes on
+  @ffi.Int()
+  external int waqf;
+
+  /// TF_FORM_PLAIN exactly when waqf is 0; at a stop TF_FORM_SUKUN, TF_FORM_RAWM or
+  /// TF_FORM_ISHMAM
+  @ffi.Int()
+  external int mode;
+
+  /// 1: read in wasl across the ayah's boundary (only the first word and the last have such)
+  @ffi.Int()
+  external int cross_ayah;
+
+  /// the khilaf reading the form belongs to, one of tf_reference_names, or NULL
+  external ffi.Pointer<ffi.Char> wajh;
+
+  @ffi.Int()
+  external int n_units;
+
+  /// [n_units] token ids, no word bar
+  external ffi.Pointer<ffi.Int> units;
+
+  static ffi.Pointer<TfReferenceForm> $allocate(
+    ffi.Allocator $allocator, {
+    required int ibtida,
+    required int waqf,
+    required int mode,
+    required int cross_ayah,
+    required ffi.Pointer<ffi.Char> wajh,
+    required int n_units,
+    required ffi.Pointer<ffi.Int> units,
+  }) => $allocator<TfReferenceForm>()
+    ..ref.ibtida = ibtida
+    ..ref.waqf = waqf
+    ..ref.mode = mode
+    ..ref.cross_ayah = cross_ayah
+    ..ref.wajh = wajh
+    ..ref.n_units = n_units
+    ..ref.units = units;
+}
+
+/// A madd entry of a word: a long vowel, or a length riding on a consonant, and the counts it may have.
+final class TfReferenceMadd extends ffi.Struct {
+  /// its index in the word's units
+  @ffi.Int()
+  external int unit;
+
+  /// TF_MADD_FIXED2 (tabee'i, badal, ewad: 2 counts), TF_MADD_MUTTASIL, TF_MADD_FREE (munfasil,
+  /// aared, silah kubra), TF_MADD_LAZIM or TF_MADD_CONSONANT_LENGTH (a leen or ghunna length on
+  /// a consonant, not on the madd ladder)
+  @ffi.Int()
+  external int madd_class;
+
+  /// TF_MADD_KIND_FIXED or TF_MADD_KIND_FREE
+  @ffi.Int()
+  external int kind;
+
+  @ffi.Int()
+  external int n_allowed;
+
+  /// [n_allowed] the counts the rules allow, ascending, each 0 to 7
+  external ffi.Pointer<ffi.Int> allowed;
+
+  @ffi.Int()
+  external int n_accepted;
+
+  /// [n_accepted] the counts a judge accepts, ascending; may hold counts allowed does not
+  external ffi.Pointer<ffi.Int> accepted;
+
+  /// the count of the canonical reading
+  @ffi.Int()
+  external int canonical;
+
+  /// 1: a long vowel on a madd letter (the madd ladder applies only to these)
+  @ffi.Int()
+  external int madd_letter;
+
+  static ffi.Pointer<TfReferenceMadd> $allocate(
+    ffi.Allocator $allocator, {
+    required int unit,
+    required int madd_class,
+    required int kind,
+    required int n_allowed,
+    required ffi.Pointer<ffi.Int> allowed,
+    required int n_accepted,
+    required ffi.Pointer<ffi.Int> accepted,
+    required int canonical,
+    required int madd_letter,
+  }) => $allocator<TfReferenceMadd>()
+    ..ref.unit = unit
+    ..ref.madd_class = madd_class
+    ..ref.kind = kind
+    ..ref.n_allowed = n_allowed
+    ..ref.allowed = allowed
+    ..ref.n_accepted = n_accepted
+    ..ref.accepted = accepted
+    ..ref.canonical = canonical
+    ..ref.madd_letter = madd_letter;
+}
+
+/// What the reference expects at one unit of a word. Each class is the index of the head of the same name, so a judge
+/// compares them with the heads directly.
+final class TfReferenceUnitFlags extends ffi.Struct {
+  /// 1: a shadda, the unit is the single consonant, held
+  @ffi.Int()
+  external int geminate;
+
+  /// 1: a qalqalah site of the release check (b, j, d, T or q with no vowel after it)
+  @ffi.Int()
+  external int qalqalah_site;
+
+  /// attr_qalqalah: 0 none, 1 sughra, 2 kubra
+  @ffi.Int()
+  external int qalqalah;
+
+  /// attr_ghunna: 0 none, 1 plain, 2 mushaddadah, 3 ikhfa, 4 idgham with ghunna
+  @ffi.Int()
+  external int ghunna;
+
+  /// attr_tafkheem: 0 thin, 1 heavy, 2 low heavy
+  @ffi.Int()
+  external int tafkheem;
+
+  static ffi.Pointer<TfReferenceUnitFlags> $allocate(
+    ffi.Allocator $allocator, {
+    required int geminate,
+    required int qalqalah_site,
+    required int qalqalah,
+    required int ghunna,
+    required int tafkheem,
+  }) => $allocator<TfReferenceUnitFlags>()
+    ..ref.geminate = geminate
+    ..ref.qalqalah_site = qalqalah_site
+    ..ref.qalqalah = qalqalah
+    ..ref.ghunna = ghunna
+    ..ref.tafkheem = tafkheem;
+}
+
+/// One phonetic word of an ayah.
+final class TfReferenceWord extends ffi.Struct {
+  /// the 0-based word, as tf_reference_units numbers them
+  @ffi.Int()
+  external int index;
+
+  /// the index in tf_reference_units of the word's first unit
+  @ffi.Int()
+  external int offset;
+
+  @ffi.Int()
+  external int n_units;
+
+  /// [n_units] the canonical reading's token ids, no word bar; the bar after the word (all
+  /// but the last) is the unit at offset + n_units
+  external ffi.Pointer<ffi.Int> units;
+
+  /// [n_units]
+  external ffi.Pointer<TfReferenceUnitFlags> flags;
+
+  @ffi.Int()
+  external int n_madd;
+
+  /// [n_madd] in unit order
+  external ffi.Pointer<TfReferenceMadd> madd;
+
+  @ffi.Int()
+  external int n_forms;
+
+  /// [n_forms] every legal form, in the table's order (a path search keeps the earlier one
+  /// on a tie), cross-ayah forms last
+  external ffi.Pointer<TfReferenceForm> forms;
+
+  /// 1: a stop may follow the word (0 between the letter names of a muqatta'at word)
+  @ffi.Int()
+  external int stoppable_after;
+
+  static ffi.Pointer<TfReferenceWord> $allocate(
+    ffi.Allocator $allocator, {
+    required int index,
+    required int offset,
+    required int n_units,
+    required ffi.Pointer<ffi.Int> units,
+    required ffi.Pointer<TfReferenceUnitFlags> flags,
+    required int n_madd,
+    required ffi.Pointer<TfReferenceMadd> madd,
+    required int n_forms,
+    required ffi.Pointer<TfReferenceForm> forms,
+    required int stoppable_after,
+  }) => $allocator<TfReferenceWord>()
+    ..ref.index = index
+    ..ref.offset = offset
+    ..ref.n_units = n_units
+    ..ref.units = units
+    ..ref.flags = flags
+    ..ref.n_madd = n_madd
+    ..ref.madd = madd
+    ..ref.n_forms = n_forms
+    ..ref.forms = forms
+    ..ref.stoppable_after = stoppable_after;
+}
+
+final class TfReferenceWords extends ffi.Struct {
+  @ffi.Int()
+  external int n_words;
+
+  /// [n_words] in order
+  external ffi.Pointer<TfReferenceWord> words;
+
+  static ffi.Pointer<TfReferenceWords> $allocate(
+    ffi.Allocator $allocator, {
+    required int n_words,
+    required ffi.Pointer<TfReferenceWord> words,
+  }) => $allocator<TfReferenceWords>()
+    ..ref.n_words = n_words
+    ..ref.words = words;
+}
 
 /// ============================================================================ Session
 final class TfSession extends ffi.Opaque {}

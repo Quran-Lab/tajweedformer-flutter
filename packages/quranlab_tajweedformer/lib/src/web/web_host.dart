@@ -431,11 +431,28 @@ class WebHost implements TajweedHost {
   JSObject _reference() {
     final r = _m.getProperty<JSAny?>('reference'.toJS);
     if (r == null || !r.isA<JSObject>()) {
-      throw const TajweedError(TajweedErrorCode.referenceMissing, 'This model build ships no reference data.',
+      throw const TajweedError(TajweedErrorCode.referenceMissing,
+          'This model has no reference data: no reference pack for its tokens, and its build ships no table.',
           fix: 'Check model.reference before using it.');
     }
     return r as JSObject;
   }
+
+  /// A call of web SDK 4.1.0's reference data on the loader's `model.reference`. A loader
+  /// before 4.1.0 has none of them: the hosted loader is Quran Lab's, served at run time.
+  Future<JSAny?> _reference41(String method, [List<JSAny?> args = const []]) {
+    final r = _reference();
+    if (!(r.getProperty<JSAny?>(method.toJS)?.isA<JSFunction>() ?? false)) {
+      throw TajweedError(TajweedErrorCode.runtimeUnsupported,
+          'The Quran Lab loader on this page is older than web SDK 4.1.0: model.reference has no $method().',
+          fix: 'Load the page again: Quran Lab serves the loader, and 4.1.0 has the whole reference data.');
+    }
+    return _await(_call(r, method, args));
+  }
+
+  /// The loader's record (the canonical JSON the frame's reader wrote, parsed) as JSON text again.
+  static String _jsonText(JSAny? v) =>
+      _jsString(globalContext.getProperty<JSObject>('JSON'.toJS).callMethod<JSAny?>('stringify'.toJS, v)) ?? 'null';
 
   @override
   Future<bool> referenceIsDownloaded() async => _bool(_reference(), 'isDownloaded') ?? false;
@@ -454,6 +471,17 @@ class WebHost implements TajweedHost {
     }
     return UnitsMessage(units: Int32List.fromList(units), wordStarts: Int32List.fromList(starts));
   }
+
+  @override
+  Future<String> referenceWords(int surah, int ayah) async =>
+      _jsonText(await _reference41('words', [surah.toJS, ayah.toJS]));
+
+  @override
+  Future<String> referenceCrossAyah(int surah, int ayah) async =>
+      _jsonText(await _reference41('crossAyah', [surah.toJS, ayah.toJS]));
+
+  @override
+  Future<List<String>> referenceNames() async => _strings(await _reference41('names'));
 
   // ---- sharing ----
 

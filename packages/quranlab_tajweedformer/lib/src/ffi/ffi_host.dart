@@ -430,6 +430,15 @@ class FfiHost with WidgetsBindingObserver implements TajweedHost {
   @override
   Future<UnitsMessage> referenceUnits(int surah, int ayah) => _call('referenceUnits', [surah, ayah]);
 
+  @override
+  Future<String> referenceWords(int surah, int ayah) => _call('referenceWords', [surah, ayah]);
+
+  @override
+  Future<String> referenceCrossAyah(int surah, int ayah) => _call('referenceCrossAyah', [surah, ayah]);
+
+  @override
+  Future<List<String>> referenceNames() async => (await _call<List<Object?>>('referenceNames')).cast<String>();
+
   // ---- sharing ----
 
   @override

@@ -163,6 +163,83 @@ enum Wire {
         FlutterStandardTypedData(float64: v.withUnsafeBufferPointer { Data(buffer: $0) })
     }
 
+    // ---- the reference data (Apple SDK 4.1.0, contract section 43) ----
+    //
+    // The records as the canonical JSON of 43.5.4, the wire Dart reads them from: keys in the contract's order, no
+    // whitespace, the enums in their JSON spelling. Written by hand: JSONSerialization keeps no key order. Built on
+    // 2026-12-05 against the Apple SDK 4.1.0: its record types carry the names of 43.6.
+
+    static func referenceWords(_ words: [TajweedReferenceWord]) -> String {
+        var b = "["
+        for (i, w) in words.enumerated() {
+            if i > 0 { b += "," }
+            b += "{\"index\":\(w.index),\"offset\":\(w.offset),\"units\":\(ints(w.units)),\"flags\":["
+            for (k, f) in w.flags.enumerated() {
+                if k > 0 { b += "," }
+                b += "{\"geminate\":\(f.geminate),\"qalqalahSite\":\(f.qalqalahSite),\"qalqalah\":\(f.qalqalah)"
+                b += ",\"ghunna\":\(f.ghunna),\"tafkheem\":\(f.tafkheem)}"
+            }
+            b += "],\"madd\":["
+            for (k, m) in w.madd.enumerated() {
+                if k > 0 { b += "," }
+                b += "{\"unit\":\(m.unit),\"maddClass\":\"\(maddClass(m.maddClass))\",\"kind\":\"\(maddKind(m.kind))\""
+                b += ",\"allowed\":\(ints(m.allowed)),\"accepted\":\(ints(m.accepted)),\"canonical\":\(m.canonical)"
+                b += ",\"maddLetter\":\(m.maddLetter)}"
+            }
+            b += "],\"forms\":\(forms(w.forms)),\"stoppableAfter\":\(w.stoppableAfter)}"
+        }
+        return b + "]"
+    }
+
+    static func referenceCrossAyah(_ c: TajweedReferenceCrossAyah) -> String {
+        "{\"previous\":\(forms(c.previous)),\"next\":\(forms(c.next))}"
+    }
+
+    private static func ints(_ v: [Int]) -> String { "[" + v.map(String.init).joined(separator: ",") + "]" }
+
+    private static func forms(_ v: [TajweedReferenceForm]) -> String {
+        "[" + v.map { f in
+            let start: String
+            switch f.start {
+            case .ibtida: start = "ibtida"
+            case .wasl: start = "wasl"
+            }
+            let end: String
+            switch f.end {
+            case .waqf: end = "waqf"
+            case .wasl: end = "wasl"
+            }
+            let mode: String
+            switch f.mode {
+            case .plain: mode = "plain"
+            case .sukun: mode = "sukun"
+            case .rawm: mode = "rawm"
+            case .ishmam: mode = "ishmam"
+            }
+            // a wajh name is printable ASCII with no quote and no backslash (43.5.3): written as it is
+            let wajh = f.wajh.map { "\"\($0)\"" } ?? "null"
+            return "{\"start\":\"\(start)\",\"end\":\"\(end)\",\"mode\":\"\(mode)\",\"crossAyah\":\(f.crossAyah)"
+                + ",\"wajh\":\(wajh),\"units\":\(ints(f.units))}"
+        }.joined(separator: ",") + "]"
+    }
+
+    private static func maddClass(_ c: TajweedMaddClass) -> String {
+        switch c {
+        case .fixed2: return "fixed2"
+        case .muttasil: return "muttasil"
+        case .free: return "free"
+        case .lazim: return "lazim"
+        case .consonantLength: return "consonant_length"
+        }
+    }
+
+    private static func maddKind(_ k: TajweedMaddKind) -> String {
+        switch k {
+        case .fixed: return "fixed"
+        case .free: return "free"
+        }
+    }
+
     /// A whole decoded layer (the one `finish` returns).
     static func decoded(_ d: TajweedDecoded, topK: Int) -> DecodedMessage {
         decoded(tokens: d.tokens, tokenStart: 0, frames: d.frames, frameStart: 0, topK: topK, settled: d.settled, isFinal: d.isFinal)

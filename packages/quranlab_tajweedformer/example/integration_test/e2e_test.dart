@@ -21,6 +21,10 @@
 //                                folder is put back
 //   files/e2e/accelerator        present: the accelerator step: a take on `auto`, then the promotion waited for (its
 //                                text: the seconds to wait, 300 by default), then a take on what was promoted
+//   files/e2e/reference_vectors/ present: the reference step (native SDK 4.1.0, contract 43.8): the contract's
+//                                reference_vectors (index.json and the 41 records; the plugin's
+//                                test/fixtures/reference_vectors), each through model.reference byte for byte, units(),
+//                                names() and the errors; with files/e2e/all_ayahs present, every ayah of the pack too
 //
 // Run: build it as the app (`flutter build apk --debug -t integration_test/e2e_test.dart` with QURANLAB_APPLICATION_ID
 // set to the key's app id; iOS: `flutter build ios --simulator --debug -t ...`, or a signed profile build for an
@@ -31,12 +35,14 @@
 // (test/ffi_e2e_test.dart) use.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:quranlab_tajweedformer/quranlab_tajweedformer.dart';
 import 'package:quranlab_tajweedformer_example/e2e/conformance.dart';
+import 'package:quranlab_tajweedformer_example/e2e/reference.dart';
 
 /// The app's own files folder without a plugin: on Android from the process name (the app id), on iOS the app
 /// container's Documents (the container is the parent of the app's tmp).
@@ -91,7 +97,7 @@ void main() {
         ));
     var done = 0;
     var total = 0;
-    final model = await client.model(onProgress: (d, t) {
+    var model = await client.model(onProgress: (d, t) {
       done = d;
       total = t;
     });
@@ -113,6 +119,47 @@ void main() {
     expect(r['tokens_same'], 35);
     expect(r['identical'], 35);
     expect(r['digest'], r['gate_digest']);
+
+    // ---- the reference data (native SDK 4.1.0, contract 43.8): the vectors byte for byte, the names, the errors ----
+    final vdir = Directory('${dir.path}/reference_vectors');
+    if (vdir.existsSync()) {
+      final index = jsonDecode(File('${vdir.path}/index.json').readAsStringSync()) as Map<String, Object?>;
+      final ref = await referenceCheck(model,
+          vectors: [
+            for (final v in (index['vectors']! as List).cast<Map<String, Object?>>())
+              (v['surah']! as int, v['ayah']! as int, File('${vdir.path}/${v['file']}').readAsStringSync()),
+          ],
+          names: (index['names']! as List).cast<String>(),
+          allAyahs: File('${dir.path}/all_ayahs').existsSync() ? (index['all_ayahs']! as Map).cast<String, Object?>() : null);
+      report('reference', ref);
+      expect(ref['ok'], isTrue, reason: '$ref');
+
+      // contract 22.8: a take reported during the take and again after its end (before the next take) reaches the
+      // native SDK, which counts it from the app's range and runs no ayah search for it
+      final e0 = expected.first;
+      final raw = File('${dir.path}/clips/${e0['clip']}.pcm').readAsBytesSync();
+      final f = raw.buffer.asFloat32List(raw.offsetInBytes, raw.lengthInBytes ~/ 4);
+      final s = await model.session();
+      final drained = s.chunks.length;
+      await s.push(Float32List.sublistView(f, 0, f.length ~/ 2));
+      final during = await s.reportRecited(surah: 1, ayahFrom: 1, ayahTo: 1).then((_) => 'ok', onError: (Object e) => '$e');
+      await s.push(Float32List.sublistView(f, f.length ~/ 2));
+      await s.finish();
+      await drained;
+      final after = await s
+          .reportRecited(surah: 1, ayahFrom: 1, ayahTo: 1, outcome: const TajweedRecitedOutcome.correct())
+          .then((_) => 'ok', onError: (Object e) => '$e');
+      report('report_recited', {'during': during, 'after': after});
+      expect((during, after), ('ok', 'ok'));
+
+      // 43.4.2: removeModels() keeps the pack; the model downloaded again reads it with no fetch()
+      await client.removeModels();
+      final again = await client.model();
+      final kept = {'downloaded': await again.reference?.isDownloaded(), 'words_1_1': (await again.reference?.words(1, 1))?.length};
+      report('reference_kept', kept);
+      expect(kept['downloaded'], isTrue);
+      model = again;
+    }
 
     // ---- the accelerator: a take on auto starts its pipeline; the promotion is waited for, then a take on it ----
     final accel = File('${dir.path}/accelerator');

@@ -54,7 +54,8 @@ class FakeNative {
     for (final m in [
       'createClient', 'closeClient', 'model', 'prefetch', 'storage', 'removeModels', 'diagnose', 'modelBackend',
       'closeModel', 'openSession', 'push', 'finish', 'cancel', 'sessionBackend', 'reportRecited',
-      'referenceIsDownloaded', 'referenceFetch', 'referenceUnits', 'sharingState', 'sharingSetOn', 'sharingAsk',
+      'referenceIsDownloaded', 'referenceFetch', 'referenceUnits', 'referenceWords', 'referenceCrossAyah',
+      'referenceNames', 'sharingState', 'sharingSetOn', 'sharingAsk',
       'sharingFeed', 'sharingItems', 'sharingSummary', 'sharingDelete', 'sharingSetWording', 'sharingSetTheme',
       'sharingOpenSettings', 'reportChecks',
     ]) {
@@ -82,16 +83,21 @@ ErrorCauseMessage? causeMessage(Map<String, Object?>? c) => c == null
 BackendMessage cpu() => BackendMessage(kind: 'cpu', name: 'cpu', stage: 'cpu');
 
 /// A model of four tokens: blank, `a`, `b` and the word bar.
-ModelMessage modelMessage({CalibrationMessage? calibration}) => ModelMessage(
+/// [hasReference]: the native model's reference data (Android `reference != null`, Apple `reference != nil`).
+ModelMessage modelMessage(
+        {CalibrationMessage? calibration,
+        bool hasReference = false,
+        String build = 'b6ae4d8b73d8b6ae4d8b73d8b6ae4d8b73d8b6ae'}) =>
+    ModelMessage(
       id: 'v4.0',
       version: '4.0.0',
-      build: 'b6ae4d8b73d8b6ae4d8b73d8b6ae4d8b73d8b6ae',
+      build: build,
       contexts: ['c16_l64', 'c8_l64'],
       chunkMs: [320, 160],
       defaultContext: 'c16_l64',
       tokens: TokensMessage(names: ['<blk>', 'a', 'b', '|'], blank: 0, wordBar: 3),
       calibration: calibration,
-      hasReference: false,
+      hasReference: hasReference,
       sampleClips: [ClipMessage(name: '001001', kind: 'clean', durationMs: 4200)],
       backend: cpu(),
     );

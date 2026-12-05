@@ -12,6 +12,9 @@
 //   QURANLAB_E2E_APP_ID     the app id the key is registered for
 //   QURANLAB_E2E_EXPECTED   the Core gate's expected.jsonl
 //   QURANLAB_E2E_CLIPS      the folder of its clips (<clip>.pcm)
+//   QURANLAB_E2E_REFERENCE  optional: the contract's reference_vectors folder (default: the plugin's copy,
+//                           ../test/fixtures/reference_vectors); every vector, and with QURANLAB_E2E_ALL_AYAHS=1 every
+//                           ayah of the pack, through model.reference
 //
 //   flutter test test/ffi_e2e_test.dart
 import 'dart:convert';
@@ -27,6 +30,7 @@ import 'package:quranlab_tajweedformer/src/ffi/ffi_host.dart';
 import 'package:quranlab_tajweedformer/src/messages.g.dart';
 import 'package:quranlab_tajweedformer/quranlab_tajweedformer.dart';
 import 'package:quranlab_tajweedformer_example/e2e/conformance.dart';
+import 'package:quranlab_tajweedformer_example/e2e/reference.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -51,11 +55,11 @@ void main() {
 
     final t0 = DateTime.now();
     final client = await TajweedClient.create(key,
-        options: TajweedClientOptions(appId: env['QURANLAB_E2E_APP_ID'], appVersion: '4.1.0', storage: '$dir/storage'));
+        options: TajweedClientOptions(appId: env['QURANLAB_E2E_APP_ID'], appVersion: '4.2.0', storage: '$dir/storage'));
     // the same key again is the same client; another key is client_exists
     expect(identical(await TajweedClient.create(key), client), isTrue);
     var done = 0, total = 0;
-    final model = await client.model(onProgress: (d, t) {
+    var model = await client.model(onProgress: (d, t) {
       done = d;
       total = t;
     });
@@ -106,9 +110,14 @@ void main() {
     final chunksDone = s2.chunks.forEach(got.add);
     for (var at = 0; at < f.length; at += 1234) {
       await s2.push(Float32List.sublistView(f, at, at + 1234 < f.length ? at + 1234 : f.length));
+      // contract 22.8: a report during the take is the take's range (the C SDK runs no ayah search for it)
+      if (at == 1234 * 8) await s2.reportRecited(surah: 1, ayahFrom: 1, ayahTo: 1);
     }
     final h2 = await s2.finish();
     await chunksDone;
+    // and one after its end, before the next take: the plugin keeps the take, the C SDK decides (a second replaces
+    // the first)
+    await s2.reportRecited(surah: 1, ayahFrom: 1, ayahTo: 1, outcome: const TajweedRecitedOutcome.correct());
     report('push', {
       'chunks': got.length,
       'tokens': [for (final t in h2.greedy()) t.id],
@@ -135,15 +144,36 @@ void main() {
     report('listen', {'code': listen});
     expect(listen, TajweedErrorCode.runtimeUnsupported);
 
-    // ---- the reference data, sharing, storage ----
-    final ref = model.reference;
-    Map<String, Object?> refReport = {'present': ref != null};
-    if (ref != null) {
-      await ref.fetch();
-      final u = await ref.units(1, 1);
-      refReport = {...refReport, 'downloaded': await ref.isDownloaded(), 'units': u.units.length, 'words': u.wordStarts};
-    }
+    // ---- the reference data: the vectors byte for byte, the names, the errors ----
+    final vdir = env['QURANLAB_E2E_REFERENCE'] ?? '../test/fixtures/reference_vectors';
+    final index = jsonDecode(File('$vdir/index.json').readAsStringSync()) as Map<String, Object?>;
+    final vectors = [
+      for (final v in (index['vectors']! as List).cast<Map<String, Object?>>())
+        (v['surah']! as int, v['ayah']! as int, File('$vdir/${v['file']}').readAsStringSync()),
+    ];
+    final refReport = await referenceCheck(model,
+        vectors: vectors,
+        names: (index['names']! as List).cast<String>(),
+        allAyahs: env['QURANLAB_E2E_ALL_AYAHS'] == '1' ? (index['all_ayahs']! as Map).cast<String, Object?>() : null);
     report('reference', refReport);
+    expect(refReport['ok'], isTrue, reason: '$refReport');
+
+    // 43.4.2: removeModels() leaves the pack; the model downloaded again reads it with no fetch() (43.8 step 5)
+    await client.removeModels();
+    final packs = Directory('$dir/storage/reference/hafs').existsSync()
+        ? Directory('$dir/storage/reference/hafs').listSync().whereType<Directory>().map((d) => d.path).toList()
+        : <String>[];
+    model = await client.model();
+    final kept = {
+      'packs': packs.length,
+      'downloaded': await model.reference?.isDownloaded(),
+      'words_1_1': (await model.reference?.words(1, 1))?.length,
+    };
+    report('reference_kept', kept);
+    expect(packs, hasLength(1));
+    expect(kept['downloaded'], isTrue);
+
+    // ---- sharing, storage ----
     final sharing = {
       'available': await client.sharing.isAvailable(),
       'on': await client.sharing.isOn(),

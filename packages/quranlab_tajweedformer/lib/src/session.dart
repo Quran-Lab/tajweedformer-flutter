@@ -221,9 +221,16 @@ class TajweedSession implements UpdateSink {
   /// The backend in force for this take.
   Future<TajweedBackend> backend() => guarded(() async => backendOf(await _bridge.api.sessionBackend(_id)));
 
-  /// Where the learner recited in this take, for the app's statistics at sdk.quranlab.ai. The native SDK places each
-  /// take in the Quran by itself and counts its ayahs; this report is the fallback, used only for a take it could not
-  /// place, so a take is never counted twice. One report per take.
+  /// Where the learner recited in this take, for the app's statistics at sdk.quranlab.ai. One report per take: a
+  /// second replaces the first. The plugin hands it to the native SDK as it is, and a take is never counted twice.
+  ///
+  /// One ayah search per take (native SDK 4.1.0): a take reported during the take, or within 30 seconds after it ends
+  /// (before the next take starts and before the client is closed), is counted from the range the app reports here,
+  /// and the SDK runs no ayah search of its own for it. A take with no report by then is searched once, at the end of
+  /// that window, and counted from what the search found. A report that comes later starts no search: it adds only its
+  /// outcomes to a take the search placed, and counts its range for a take the search could not place. So report a
+  /// take as soon as the app knows where the learner recited. The SDK's count of each ayah in the daily statistics comes
+  /// only from the takes it searched itself, never from this report.
   ///
   /// When the app judged the recitation, [outcome] says how for the whole range and [perAyah] for single ayahs of it
   /// (they win over [outcome] for those ayahs). The SDK counts them as the app's own judgement; it never judges a

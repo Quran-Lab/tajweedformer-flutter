@@ -148,10 +148,16 @@ class _Engine {
       case 'referenceIsDownloaded':
         return tf.tf_reference_is_downloaded(_reference()) == 1;
       case 'referenceFetch':
-        n.check(tf.tf_reference_fetch(_reference()));
+        _fetch();
         return null;
       case 'referenceUnits':
         return _units(a[0] as int, a[1] as int);
+      case 'referenceWords':
+        return _words(a[0] as int, a[1] as int);
+      case 'referenceCrossAyah':
+        return _crossAyah(a[0] as int, a[1] as int);
+      case 'referenceNames':
+        return _names();
       case 'shutdown':
         _closeModel();
         return null;
@@ -250,10 +256,21 @@ class _Engine {
   Pointer<TfReference> _reference() {
     final r = tf.tf_model_reference(_open_());
     if (r == nullptr) {
-      throw _pluginError(TajweedErrorCode.referenceMissing, 'This model build ships no reference data.',
+      throw _pluginError(TajweedErrorCode.referenceMissing,
+          'This model has no reference data: no reference pack for its tokens, and its build ships no table.',
           'Check model.reference before using it.');
     }
     return r;
+  }
+
+  /// tf_reference_fetch. Its TF_ERR_SESSION_OPEN is the C SDK 4.1.0's "not now": the build's own
+  /// table came while a take of this model runs, is checked and on the device, and is installed when the take ends;
+  /// the C SDK counts it as a download that is ready, never as a failure. So it is no error of the app's here either,
+  /// as on Android and the web, where fetch() returns then. A pack never waits for a take.
+  void _fetch() {
+    final rc = tf.tf_reference_fetch(_reference());
+    if (rc == TfError.TF_ERR_SESSION_OPEN.value) return;
+    n.check(rc);
   }
 
   UnitsMessage _units(int surah, int ayah) {
@@ -271,6 +288,41 @@ class _Engine {
       return UnitsMessage(units: ids, wordStarts: Int32List.fromList(starts));
     } finally {
       calloc.free(u);
+    }
+  }
+
+  // native SDK 4.1.0: the C SDK reads the reference pack at the first of these calls and keeps
+  // it until the Model closes; each record is copied into the canonical JSON at once
+
+  String _words(int surah, int ayah) {
+    final w = calloc<TfReferenceWords>();
+    try {
+      n.check(tf.tf_reference_words(_reference(), surah, ayah, w));
+      return TfNative.referenceWordsJson(w.ref);
+    } finally {
+      calloc.free(w);
+    }
+  }
+
+  String _crossAyah(int surah, int ayah) {
+    final c = calloc<TfReferenceCrossAyah>();
+    try {
+      n.check(tf.tf_reference_cross_ayah(_reference(), surah, ayah, c));
+      return TfNative.referenceCrossAyahJson(c.ref);
+    } finally {
+      calloc.free(c);
+    }
+  }
+
+  List<String> _names() {
+    final names = calloc<Pointer<Pointer<Char>>>();
+    final count = calloc<Int>();
+    try {
+      n.check(tf.tf_reference_names(_reference(), names, count));
+      return [for (var i = 0; i < count.value; i++) str(names.value[i]) ?? ''];
+    } finally {
+      calloc.free(names);
+      calloc.free(count);
     }
   }
 

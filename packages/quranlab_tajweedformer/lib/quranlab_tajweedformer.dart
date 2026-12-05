@@ -21,6 +21,18 @@ export 'src/errors.dart' show TajweedError, TajweedErrorCause, TajweedErrorCode;
 export 'src/model.dart'
     show TajweedModel, TajweedTokens, TajweedClip, TajweedCalibration, TajweedReference, TajweedAyahUnits;
 export 'src/output.dart';
+export 'src/reference.dart'
+    show
+        TajweedReferenceWord,
+        TajweedReferenceUnitFlags,
+        TajweedReferenceMadd,
+        TajweedReferenceForm,
+        TajweedReferenceCrossAyah,
+        TajweedMaddClass,
+        TajweedMaddKind,
+        TajweedFormStart,
+        TajweedFormEnd,
+        TajweedFormMode;
 export 'src/session.dart'
     show TajweedSession, TajweedSessionOptions, TajweedSessionBackend, TajweedPace, TajweedRecitedOutcome;
 export 'src/sharing.dart' show TajweedSharing, SharingTheme, TajweedSharingItem, TajweedSharingSummary;

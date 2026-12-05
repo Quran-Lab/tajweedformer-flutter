@@ -502,6 +502,92 @@ void main() {
     });
   });
 
+  group('one ayah search per take', () {
+    test('reportRecited reaches the native call as the app gave it, during the take and after it ended', () async {
+      final (_, model) = await open();
+      late int id;
+      native.on('openSession', (args) {
+        id = args[0] as int;
+        return null;
+      });
+      native.on('finish', (_) => HeadsMessage(heads: [], decoded: delta(isFinal: true)));
+      final session = await model.session();
+      final chunks = session.chunks.toList();
+      // during the take: the native SDK takes it as the take's range and runs no search for it
+      await session.reportRecited(surah: 112, ayahFrom: 1, ayahTo: 4, outcome: const TajweedRecitedOutcome.correct());
+      expect(native.calls.last.$1, 'reportRecited');
+      expect(native.calls.last.$2.sublist(0, 4), [id, 112, 1, 4]);
+      expect((native.calls.last.$2[4]! as RecitedOutcomeMessage).correct, isTrue);
+
+      // after the take ended (finished, its streams closed): still the native SDK's to judge (its window is 30 s, until
+      // the next take or the client's close); the plugin keeps the take and forwards the report, never refuses it
+      await session.finish();
+      native.emit(ClosedUpdate(sessionId: id));
+      await chunks;
+      await session.reportRecited(
+          surah: 2,
+          ayahFrom: 255,
+          ayahTo: 257,
+          outcome: TajweedRecitedOutcome.incorrect(mistakes: 3, rules: ['madd']),
+          perAyah: {256: TajweedRecitedOutcome.incorrect(mistakes: 1, rules: ['ghunna'])});
+      final args = native.calls.last.$2;
+      expect(native.calls.last.$1, 'reportRecited');
+      expect(args.sublist(0, 4), [id, 2, 255, 257]);
+      final outcome = args[4]! as RecitedOutcomeMessage;
+      expect((outcome.correct, outcome.mistakes, outcome.ayah), (false, 3, null));
+      expect(outcome.rules, ['madd']);
+      final per = (args[5]! as List).cast<RecitedOutcomeMessage>().single;
+      expect((per.ayah, per.correct, per.mistakes), (256, false, 1));
+      expect(per.rules, ['ghunna']);
+    });
+
+    test('a report the native SDK refuses is its error, unchanged; the plugin adds no rule of its own', () async {
+      final (_, model) = await open();
+      native.on('reportRecited',
+          (_) => throw sdkError('invalid_argument', 'Invalid argument: ayah: 1..8 is not inside surah 1 (1..7).', 'Pass a range.'));
+      final session = await model.session();
+      final e = await session.reportRecited(surah: 1, ayahFrom: 1, ayahTo: 8).then<Object>((_) => 'none', onError: (Object e) => e);
+      expect(e, isA<TajweedError>().having((e) => e.message, 'message', 'Invalid argument: ayah: 1..8 is not inside surah 1 (1..7).'));
+      expect(native.calls.last.$2.sublist(1, 4), [1, 1, 8]);
+    });
+  });
+
+  group('an update never stops a working install', () {
+    test('client.model() asks the native SDK every time: after close() the next model() opens the build it chooses',
+        () async {
+      // the native SDK switches to a build that passed its trial at the app's next model open, never under an open
+      // model (44.3): the plugin keeps no model of its own between the calls
+      var build = 'a' * 40;
+      native.on('model', (_) => modelMessage(build: build));
+      final client = await TajweedClient.create('qlk_v1_test');
+      final first = await client.model();
+      expect(first.build, 'a' * 40);
+      await first.close();
+      build = 'b' * 40;
+      final second = await client.model();
+      expect(second.build, 'b' * 40);
+      expect([for (final c in native.calls) c.$1], ['createClient', 'model', 'closeModel', 'model']);
+    });
+
+    test('a not-now update is no error: prefetch() and model() return what the native SDK returns', () async {
+      // a trial that is not now (no network, a take, memory, a refused lease) or failed stays inside the native SDK
+      // (44.4); the plugin has no update outcome of its own to report, and turns nothing into an error
+      native.ok(['prefetch']);
+      final client = await TajweedClient.create('qlk_v1_test');
+      final progress = <(int, int)>[];
+      await client.prefetch(onProgress: (d, t) => progress.add((d, t)));
+      final model = await client.model();
+      expect(model.build, modelMessage().build);
+      expect(progress, isEmpty);
+      expect(native.calls.where((c) => c.$1 == 'prefetch'), hasLength(1));
+    });
+
+    test('no name of the plugin is a trial, a build switch or an update outcome: those are the native SDK\'s', () {
+      // ("not now" is also the sharing sheet's answer, so it is not looked for here)
+      expect(namesMatching(RegExp('trial|sentinel|updateFailed|switchBuild', caseSensitive: false)), isEmpty);
+    });
+  });
+
   test('every catalogue code is listed once', () {
     expect(TajweedErrorCode.all, hasLength(26));
     expect(TajweedErrorCode.all.toSet(), hasLength(26));

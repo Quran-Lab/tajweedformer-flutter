@@ -367,7 +367,8 @@ public final class TajweedFormerPlugin: NSObject, FlutterPlugin, TajweedHostApi 
 
     private func reference() throws -> TajweedReference {
         guard let r = try model().reference else {
-            throw Wire.pluginError("reference_missing", "This model build ships no reference data.",
+            throw Wire.pluginError("reference_missing",
+                                   "This model has no reference data: no reference pack for its tokens, and its build ships no table.",
                                    fix: "Check model.reference before using it.")
         }
         return r
@@ -386,6 +387,22 @@ public final class TajweedFormerPlugin: NSObject, FlutterPlugin, TajweedHostApi 
             let r = try reference().units(surah: Int(surah), ayah: Int(ayah))
             return UnitsMessage(units: Wire.int32s(r.units.map { Int32($0) }), wordStarts: Wire.int32s(r.wordStarts.map { Int32($0) }))
         }
+    }
+
+    // Apple SDK 4.1.0: the records as the canonical JSON of 43.5.4. The first
+    // of these reads the reference pack (a few MB); the host API's calls run off the main thread. Built on 2026-12-05
+    // against the Apple SDK 4.1.0, whose names are the contract's: the Simulator's E2E passed with the 41 vectors.
+
+    func referenceWords(surah: Int64, ayah: Int64) async throws -> String {
+        try await sdk { try Wire.referenceWords(reference().words(surah: Int(surah), ayah: Int(ayah))) }
+    }
+
+    func referenceCrossAyah(surah: Int64, ayah: Int64) async throws -> String {
+        try await sdk { try Wire.referenceCrossAyah(reference().crossAyah(surah: Int(surah), ayah: Int(ayah))) }
+    }
+
+    func referenceNames() async throws -> [String] {
+        try await sdk { try reference().names() }
     }
 
     // ---- sharing ----

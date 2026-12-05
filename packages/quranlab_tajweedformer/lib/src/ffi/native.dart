@@ -191,6 +191,78 @@ class TfNative {
     );
   }
 
+  // ---- the reference data (native SDK 4.1.0, contract section 43) ----
+  //
+  // The C records read into the canonical JSON every host sends (43.5.4): the keys in the contract's order, the enums
+  // in their JSON spelling. Read at once: the records stay valid until the Model closes, the JSON is the Dart side's.
+
+  static const _maddClass = {
+    TF_MADD_FIXED2: 'fixed2',
+    TF_MADD_MUTTASIL: 'muttasil',
+    TF_MADD_FREE: 'free',
+    TF_MADD_LAZIM: 'lazim',
+    TF_MADD_CONSONANT_LENGTH: 'consonant_length',
+  };
+  static const _maddKind = {TF_MADD_KIND_FIXED: 'fixed', TF_MADD_KIND_FREE: 'free'};
+  static const _formMode = {TF_FORM_PLAIN: 'plain', TF_FORM_SUKUN: 'sukun', TF_FORM_RAWM: 'rawm', TF_FORM_ISHMAM: 'ishmam'};
+
+  static String _spelled(Map<int, String> spelling, int v, String what) =>
+      spelling[v] ?? (throw StateError('the C SDK gave $what $v, which this plugin does not know'));
+
+  static List<int> _ints(Pointer<Int> p, int n) => [for (var i = 0; i < n; i++) p[i]];
+
+  static Map<String, Object?> _form(TfReferenceForm f) => {
+        'start': f.ibtida != 0 ? 'ibtida' : 'wasl',
+        'end': f.waqf != 0 ? 'waqf' : 'wasl',
+        'mode': _spelled(_formMode, f.mode, 'the form mode'),
+        'crossAyah': f.cross_ayah != 0,
+        'wajh': str(f.wajh),
+        'units': _ints(f.units, f.n_units),
+      };
+
+  static List<Map<String, Object?>> _forms(Pointer<TfReferenceForm> p, int n) => [for (var i = 0; i < n; i++) _form(p[i])];
+
+  /// `tf_reference_words`' record as the canonical JSON of the words.
+  static String referenceWordsJson(TfReferenceWords words) => jsonEncode([
+        for (var i = 0; i < words.n_words; i++)
+          () {
+            final w = words.words[i];
+            return {
+              'index': w.index,
+              'offset': w.offset,
+              'units': _ints(w.units, w.n_units),
+              'flags': [
+                for (var k = 0; k < w.n_units; k++)
+                  {
+                    'geminate': w.flags[k].geminate != 0,
+                    'qalqalahSite': w.flags[k].qalqalah_site != 0,
+                    'qalqalah': w.flags[k].qalqalah,
+                    'ghunna': w.flags[k].ghunna,
+                    'tafkheem': w.flags[k].tafkheem,
+                  },
+              ],
+              'madd': [
+                for (var k = 0; k < w.n_madd; k++)
+                  {
+                    'unit': w.madd[k].unit,
+                    'maddClass': _spelled(_maddClass, w.madd[k].madd_class, 'the madd class'),
+                    'kind': _spelled(_maddKind, w.madd[k].kind, 'the madd kind'),
+                    'allowed': _ints(w.madd[k].allowed, w.madd[k].n_allowed),
+                    'accepted': _ints(w.madd[k].accepted, w.madd[k].n_accepted),
+                    'canonical': w.madd[k].canonical,
+                    'maddLetter': w.madd[k].madd_letter != 0,
+                  },
+              ],
+              'forms': _forms(w.forms, w.n_forms),
+              'stoppableAfter': w.stoppable_after != 0,
+            };
+          }(),
+      ]);
+
+  /// `tf_reference_cross_ayah`'s record as the canonical JSON.
+  static String referenceCrossAyahJson(TfReferenceCrossAyah c) =>
+      jsonEncode({'previous': _forms(c.previous, c.n_previous), 'next': _forms(c.next, c.n_next)});
+
   /// One event of a take as the message every platform sends.
   EventMessage event(TfEvent e) {
     final name = str(e.name);

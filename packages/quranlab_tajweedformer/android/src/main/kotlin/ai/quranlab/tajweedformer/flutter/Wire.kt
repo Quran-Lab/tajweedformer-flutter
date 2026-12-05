@@ -122,6 +122,57 @@ internal object Wire {
         return starts.toIntArray()
     }
 
+    /**
+     * The canonical JSON of contract 43.5.4, the wire of the reference records (SDK 4.1.0): maps in their insertion
+     * order, lists, int arrays, ints, booleans, null and strings, with no whitespace. [Sdk.referenceWords] and
+     * [Sdk.referenceCrossAyah] build the values with the keys in the contract's order; Dart reads the records back from
+     * these bytes.
+     */
+    fun json(v: Any?): String = StringBuilder().also { json(it, v) }.toString()
+
+    private fun json(b: StringBuilder, v: Any?) {
+        when (v) {
+            null -> b.append("null")
+            is Boolean, is Int, is Long -> b.append(v)
+            is String -> {
+                b.append('"')
+                for (c in v) when {
+                    c == '"' -> b.append("\\\"")
+                    c == '\\' -> b.append("\\\\")
+                    c < ' ' -> b.append("\\u").append(String.format("%04x", c.code))
+                    else -> b.append(c)
+                }
+                b.append('"')
+            }
+            is IntArray -> {
+                b.append('[')
+                v.forEachIndexed { i, x -> if (i > 0) b.append(','); b.append(x) }
+                b.append(']')
+            }
+            is Map<*, *> -> {
+                b.append('{')
+                var first = true
+                for ((k, x) in v) {
+                    if (!first) b.append(',')
+                    first = false
+                    json(b, k as String)
+                    b.append(':')
+                    json(b, x)
+                }
+                b.append('}')
+            }
+            is List<*> -> {
+                b.append('[')
+                v.forEachIndexed { i, x -> if (i > 0) b.append(','); json(b, x) }
+                b.append(']')
+            }
+            else -> throw IllegalArgumentException("not a JSON value: ${v.javaClass.simpleName}")
+        }
+    }
+
+    /** An enum constant's JSON spelling (43.5.4): `FIXED2` is `fixed2`, `CONSONANT_LENGTH` is `consonant_length`. */
+    fun spelling(name: String): String = name.lowercase()
+
     /** A whole decoded layer (the one `finish` returns). */
     fun decoded(d: Dec, topK: Int): DecodedMessage = decoded(d.tokens, 0, d.frames, 0, topK, d.settled, d.isFinal)
 
