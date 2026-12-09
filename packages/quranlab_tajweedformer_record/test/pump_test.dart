@@ -40,6 +40,36 @@ void main() {
         throwsA(isA<TajweedError>()));
   });
 
+  test('a push that waits for a slow engine loses no captured audio', () async {
+    // The record package's stream is a broadcast stream fed by the platform's own capture thread, which never waits for
+    // Dart. While a push waits (an engine that stalls for seconds on a busy phone), the pieces that keep coming must
+    // wait in the pump's subscription, not be dropped.
+    final capture = StreamController<Uint8List>.broadcast();
+    var next = 0;
+    const pieces = 200; // 20 ms each at 16 kHz: 4 s of audio
+    final got = <int>[];
+    final pump = pumpPcm16(capture.stream, (s) async {
+      got.addAll(s);
+      // two stalls of 600 ms each
+      if (got.length == 320 * 20 || got.length == 320 * 120) await Future<void>.delayed(const Duration(milliseconds: 600));
+    });
+    final timer = Timer.periodic(const Duration(milliseconds: 2), (t) {
+      if (next == pieces) {
+        t.cancel();
+        capture.close();
+        return;
+      }
+      capture.add(le(List<int>.generate(320, (i) => (next * 320 + i) % 32768)));
+      next++;
+    });
+    await pump;
+    timer.cancel();
+    expect(got.length, pieces * 320, reason: 'every captured sample reached the take');
+    for (var i = 0; i < got.length; i++) {
+      if (got[i] != i % 32768) fail('sample $i is ${got[i]}: audio was lost or reordered');
+    }
+  });
+
   test('the capture is the model\'s own rate, mono, 16-bit', () {
     expect(TajweedRecorder.config.sampleRate, 16000);
     expect(TajweedRecorder.config.numChannels, 1);
