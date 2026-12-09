@@ -56,7 +56,7 @@ Copy the setup prompt from [sdk.quranlab.ai](https://sdk.quranlab.ai) and paste 
 
 - **What it is:** one Flutter plugin, `quranlab_tajweedformer`, for Android, iOS, Windows, Linux and the web. It is a
   thin layer over Quran Lab's SDKs 4.1 and carries no copy of any: on Android it depends on Maven
-  `ai.quranlab:tajweedformer` 4.1.0, on iOS on the Swift package `Quran-Lab/tajweedformer-apple` 4.1.0, on Windows and
+  `ai.quranlab:tajweedformer` 4.1.1, on iOS on the Swift package `Quran-Lab/tajweedformer-apple` 4.1.0, on Windows and
   Linux on the C SDK `Quran-Lab/tajweedformer-c` 4.1.0 (exactly these versions, the ones it is built and tested with),
   and on the web on Quran Lab's hosted loader; it uses only their public API. The Dart API has the native
   SDKs' names and shapes: a `TajweedClient` (the app's key, one per process), a `TajweedModel` (a verified model
@@ -97,7 +97,7 @@ Flutter's Swift Package Manager integration (on by default since Flutter 3.44; o
 | | |
 | - | - |
 | **Key** | A key from [sdk.quranlab.ai](https://sdk.quranlab.ai): an apps key for your app's Android package name and iOS bundle id, a desktop key for Windows and Linux, a web key for your site's origins. On the Android emulator and the iOS Simulator, a development key: Quran Lab leases the Core's emulator and Simulator builds to development keys only. |
-| **Android** | Android 8.0 (API 26) or later: `minSdk = 26`. Phones and tablets are `arm64-v8a` and `armeabi-v7a`; `x86_64` runs the CPU engine only, on the emulator and x86 Chromebooks. The plugin brings `ai.quranlab:tajweedformer:4.1.0`; do not add it yourself. On your key's page, under "Signing certificates (SHA-256)", add the app signing key certificate and the upload key certificate: until you do, your installs are not hardware-verified for your app. At 4.0's launch every phone runs the Core's CPU engine. |
+| **Android** | Android 8.0 (API 26) or later: `minSdk = 26`. Phones and tablets are `arm64-v8a` and `armeabi-v7a`; `x86_64` runs the CPU engine only, on the emulator and x86 Chromebooks. The plugin brings `ai.quranlab:tajweedformer:4.1.1`; do not add it yourself. On your key's page, under "Signing certificates (SHA-256)", add the app signing key certificate and the upload key certificate: until you do, your installs are not hardware-verified for your app. At 4.0's launch every phone runs the Core's CPU engine. |
 | **iOS** | iOS 15 or later on Apple silicon (devices and the arm64 simulator), Xcode 16 or later, and Flutter's Swift Package Manager integration (the Apple SDK ships only as a Swift package). `NSMicrophoneUsageDescription` in `Info.plist`. The App Attest capability: with it an install is hardware-verified, may use the Neural Engine, and uploads shared recordings. Exclude x86_64 from Simulator builds (`EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64`): the Core is arm64 only. |
 | **Windows** | Windows 10 or later, x64, with Visual Studio's C++ tools. The plugin bundles the C SDK's release (`tajweedformer.dll`, the Core `qlcore.dll`, `libwinpthread-1.dll`, checked by SHA-256) beside your program. An app without a package identity passes `TajweedClientOptions(appId: ...)`, the id registered for its desktop key. The C SDK has no microphone: `model.listen()` is `runtime_unsupported`; capture with `quranlab_tajweedformer_record` or push your own audio. The model runs on the Core's CPU engine. |
 | **Linux** | x86-64. The plugin builds the C SDK from its public source at its release tag, over the Core's published `qlcore.so`: the build machine needs git and the libcurl and OpenSSL 3 development files. The app id is the runner's GTK application id. No microphone and the CPU engine only, as on Windows. |
@@ -332,7 +332,7 @@ own switch, for every app (a platform not offered yet, or an incident), never th
 
 | | Android | iOS | Windows | Linux | Web |
 |-|-|-|-|-|-|
-| SDK underneath | Android SDK 4.1.0 | Apple SDK 4.1.0 | C SDK 4.1.0 | C SDK 4.1.0, built from source | web SDK 4.1, hosted loader |
+| SDK underneath | Android SDK 4.1.1 | Apple SDK 4.1.0 | C SDK 4.1.0 | C SDK 4.1.0, built from source | web SDK 4.1, hosted loader |
 | Key | apps key | apps key | desktop key | desktop key | web key |
 | `model.listen()` (microphone) | yes | yes | no: `runtime_unsupported` | no: `runtime_unsupported` | yes |
 | Engine | CPU; the NPU with LiteRT (optional) | CPU; the Neural Engine on attested installs | CPU | CPU | CPU (WebAssembly) |
@@ -471,9 +471,12 @@ bindings against the C SDK's own library.
 
 ## Status
 
-4.2.0 on pub.dev (`quranlab_tajweedformer` and `quranlab_tajweedformer_record`), over the Android SDK 4.1.0 (Maven
-Central), the Apple SDK 4.1.0 (its tag 4.1.0), on Windows and Linux the C SDK 4.1.0, and on the web the hosted web SDK
-4.1.0 that Quran Lab serves since 2026-12-05. Every pin names a published release. On 2026-12-05:
+4.2.1 on pub.dev (`quranlab_tajweedformer` and `quranlab_tajweedformer_record`), over the Android SDK 4.1.1 (Maven
+Central), whose microphone keeps every captured sample while the engine is slow; as in 4.2.0, the Apple SDK 4.1.0 (its
+tag 4.1.0), on Windows and Linux the C SDK 4.1.0, and on the web the hosted web SDK 4.1.0 that Quran Lab serves since
+2026-12-05. Every pin names a published release. 4.2.1 changes only the Android pin: CI builds and tests the plugin
+over Maven Central's 4.1.1 (the example app, the Kotlin unit tests, the Android Gradle Plugin matrix, fresh apps on
+Flutter 3.41 and on the newest). The runs below are 4.2.0's, on 2026-12-05:
 
 - Windows: the end-to-end test passes against Quran Lab's servers over the published C SDK 4.1.0 (the pinned release
   zip, its Core 4.1.0-c4): the 35 conformance clips identical to the Core gate's, the 41 reference vectors byte for

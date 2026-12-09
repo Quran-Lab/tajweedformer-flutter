@@ -1,3 +1,10 @@
+## 4.2.1 (2026-12-09)
+
+With `quranlab_tajweedformer` 4.2.1: on Android the plugin's own `model.listen()` no longer loses audio while the
+engine is slow (the Android SDK 4.1.1). No change to the microphone helper: the `record` package keeps reading the
+microphone while a push waits for the engine, so none of its audio is lost, and `stop()` lets every captured sample in
+before it finishes the take.
+
 ## 4.2.0 (2026-12-05)
 
 With `quranlab_tajweedformer` 4.2.0, over the native SDKs 4.1.0: the whole reference data of each ayah, updates of the

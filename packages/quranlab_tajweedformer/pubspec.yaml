@@ -2,7 +2,7 @@ name: quranlab_tajweedformer
 description: >-
   TajweedFormer V4 for Flutter on Android, iOS, Windows, Linux and the web: Quranic recitation in, every output of
   the model out while the learner recites, on the device. Wraps Quran Lab's native and web SDKs.
-version: 4.2.0
+version: 4.2.1
 homepage: https://sdk.quranlab.ai
 repository: https://github.com/Quran-Lab/tajweedformer-flutter
 issue_tracker: https://github.com/Quran-Lab/tajweedformer-flutter/issues

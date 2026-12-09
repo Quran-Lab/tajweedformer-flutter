@@ -1,3 +1,17 @@
+## 4.2.1 (2026-12-09)
+
+Over TajweedFormer for Android 4.1.1, TajweedFormer for iOS 4.1.0 and, on Windows and Linux, TajweedFormer for Windows
+and Linux (the C SDK) 4.1.0, each at exactly that version; on the web over the web SDK 4.1.0, which Quran Lab serves at
+the same address. No change is needed in an app.
+
+- **Android: `model.listen()` no longer loses audio while the engine is slow.** The Android SDK 4.1.1 reads the
+  microphone on its own, and the engine takes the audio from there as fast as it can. Up to 4.2.0 a take on Android
+  waited for the engine before it read more audio, so when a chunk took longer than about 80 ms (a busy phone, a slow
+  one), the audio that arrived meanwhile was lost and the take's timeline stayed behind the learner for good. Now
+  every captured sample is kept until the engine takes it (up to 60 seconds of audio), and `finish()` runs what still
+  waits, so the take covers the recitation up to the moment it was called. iOS, Windows, Linux and the web are
+  unchanged.
+
 ## 4.2.0 (2026-12-05)
 
 Over TajweedFormer for Android 4.1.0, TajweedFormer for iOS 4.1.0 and, on Windows and Linux, TajweedFormer for Windows
