@@ -4,6 +4,7 @@
 @TestOn('browser')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
@@ -99,6 +100,13 @@ class Loader {
   JSObject? createdWith;
   Object? rejectModelWith;
 
+  /// The builds storage() lists (plugin 4.2.2: the model's download runs only when it lists none).
+  List<Map<String, Object?>> stored = [];
+
+  /// While set, prefetch() reports half its bytes and resolves only once this completes (the web SDK 4.1.0 cannot
+  /// stop a download: it goes on in Quran Lab's frame).
+  Completer<void>? holdPrefetch;
+
   /// The model's `reference` (web SDK 4.1.0, contract section 43), or null for none.
   JSObject? reference;
 
@@ -172,7 +180,13 @@ class Loader {
       final cb = o.getProperty<JSFunction?>('onProgress'.toJS);
       cb?.callAsFunction(null, obj({'bytesDone': 10, 'bytesTotal': 20}));
       calls.add('prefetch');
-      return resolved({'bytesDone': 20, 'bytesTotal': 20, 'complete': true});
+      final hold = holdPrefetch;
+      if (hold == null) return resolved({'bytesDone': 20, 'bytesTotal': 20, 'complete': true});
+      return hold.future.then<JSAny?>((_) => js({'bytesDone': 20, 'bytesTotal': 20, 'complete': true})).toJS;
+    }).toJS);
+    client.setProperty('storage'.toJS, (() {
+      calls.add('storage');
+      return resolved({'models': stored, 'sharingQueueBytes': 0});
     }).toJS);
     client.setProperty('diagnose'.toJS, (() => resolved({'sdk': {'version': '4.0.2'}, 'config': 'fresh'})).toJS);
     client.setProperty('close'.toJS, (() => resolved(null)).toJS);
@@ -260,7 +274,7 @@ void main() {
   test('the model: its facts as the loader gives them, progress through prefetch', () async {
     await host.createClient('qlk_v1_web', ClientOptionsMessage());
     final m = await host.model(null, 7);
-    expect(loader.calls, ['prefetch', 'model null']);
+    expect(loader.calls, ['storage', 'prefetch', 'model null']);
     expect(updates.whereType<ProgressUpdate>().map((u) => '${u.callId} ${u.done}/${u.total}'), ['7 10/20', '7 20/20']);
     expect((m.id, m.version, m.defaultContext), ('v4.0', '4.0.0', 'c16_l64'));
     expect(m.contexts, ['c16_l64', 'c8_l64']);
@@ -271,6 +285,61 @@ void main() {
     expect(m.hasReference, isFalse);
     expect(m.sampleClips.single.name, 'Husary_001001');
     expect(m.backend.name, 'wasm');
+  });
+
+  group('the model\'s download (plugin 4.2.2)', () {
+    test('a model that is open comes back with no prefetch and no look at the storage', () async {
+      await host.createClient('qlk_v1_web', ClientOptionsMessage());
+      await host.model(null, 7);
+      loader.calls.clear();
+      updates.clear();
+      await host.model(null, 8);
+      expect(loader.calls, ['model null']);
+      expect(updates.whereType<ProgressUpdate>(), isEmpty);
+    });
+
+    test('a build in the browser opens with no prefetch: no lease, no request, no progress', () async {
+      loader.stored = [
+        {'version': '4.0.0', 'build': 'b' * 40, 'bytes': 57000000},
+      ];
+      await host.createClient('qlk_v1_web', ClientOptionsMessage());
+      await host.model(null, 7);
+      expect(loader.calls, ['storage', 'model null']);
+      expect(updates.whereType<ProgressUpdate>(), isEmpty);
+    });
+
+    test('cancelDownload() ends model() at once with cancelled and the open never runs; the web SDK 4.1.0 cannot stop '
+        'its download, so a later model() joins it with its own progress and opens', () async {
+      loader.holdPrefetch = Completer<void>();
+      await host.createClient('qlk_v1_web', ClientOptionsMessage());
+      final first = host.model(null, 7).then<Object?>((m) => m, onError: (Object e) => e);
+      while (!loader.calls.contains('prefetch')) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await host.cancelDownload();
+      final got = await first;
+      expect(got, isA<TajweedError>().having((e) => e.code, 'code', TajweedErrorCode.cancelled));
+      expect(loader.calls, ['storage', 'prefetch'], reason: 'a cancelled call starts no open');
+      final second = host.model(null, 8);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      loader.holdPrefetch!.complete();
+      final m = await second;
+      expect(m.version, '4.0.0');
+      expect(loader.calls, ['storage', 'prefetch', 'model null'], reason: 'one download, joined');
+      expect(updates.whereType<ProgressUpdate>().where((u) => u.callId == 8).map((u) => '${u.done}/${u.total}'), ['20/20']);
+    });
+
+    test('a prefetch() it ended is cancelled too; with nothing running it does nothing', () async {
+      await host.createClient('qlk_v1_web', ClientOptionsMessage());
+      await host.cancelDownload();
+      loader.holdPrefetch = Completer<void>();
+      final p = host.prefetch(null).then<Object?>((_) => null, onError: (Object e) => e);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      await host.cancelDownload();
+      expect(await p, isA<TajweedError>().having((e) => e.code, 'code', TajweedErrorCode.cancelled));
+      loader.holdPrefetch!.complete();
+      await host.prefetch(null);
+    });
   });
 
   test('a failure is the web SDK\'s error: its code, fix, docs and errorCause', () async {

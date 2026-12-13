@@ -1347,7 +1347,7 @@ const int TF_PACE_FAST = 1;
 
 const int TF_PACE_REAL_TIME = 0;
 
-const String TF_SDK_VERSION = '4.1.0';
+const String TF_SDK_VERSION = '4.1.1';
 
 /// The SDK asks the learner whether to share recitations (section Sharing). This library has no UI: the app shows
 /// its own sheet with these strings and reports the tap with tf_sharing_answer.
@@ -1712,7 +1712,7 @@ final class TfDecoded extends ffi.Struct {
 
 /// One structured report, safe to paste into an issue: no audio, text or identifiers.
 final class TfDiagnosis extends ffi.Struct {
-  /// "4.1.0"
+  /// "4.1.1"
   external ffi.Pointer<ffi.Char> sdk_version;
 
   /// the SDK release the signed config in force names, or NULL when it names none

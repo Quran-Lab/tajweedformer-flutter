@@ -46,8 +46,16 @@ void main() {
       expect(args[0], 'qlk_v1_test');
       final options = args[1] as ClientOptionsMessage;
       expect(options.appVersion, '2.1');
-      // the three options are all the native side gets: appId, appVersion, storage
-      expect(options.encode(), [null, '2.1', '/data/tf']);
+      // the four options are all the native side gets: appId, appVersion, storage and (4.2.2) accelerator, on by default
+      expect(options.encode(), [null, '2.1', '/data/tf', true]);
+    });
+
+    test('accelerator: false reaches the native side (4.2.2; iOS keeps the Neural Engine off with it)', () async {
+      await TajweedClient.create('qlk_v1_test', options: const TajweedClientOptions(accelerator: false));
+      final options = native.calls.firstWhere((c) => c.$1 == 'createClient').$2[1] as ClientOptionsMessage;
+      expect(options.accelerator, isFalse);
+      expect(options.encode(), [null, null, null, false]);
+      expect(const TajweedClientOptions().accelerator, isTrue);
     });
 
     test('another key while a client is open is client_exists', () async {
@@ -585,6 +593,57 @@ void main() {
     test('no name of the plugin is a trial, a build switch or an update outcome: those are the native SDK\'s', () {
       // ("not now" is also the sharing sheet's answer, so it is not looked for here)
       expect(namesMatching(RegExp('trial|sentinel|updateFailed|switchBuild', caseSensitive: false)), isEmpty);
+    });
+  });
+
+  group('the model\'s download: onProgress only for a download, and cancelDownload() (plugin 4.2.2)', () {
+    test('a model the native side opens with no download reports no progress: onProgress is never called', () async {
+      // the native plugins open an open model or a build on the device with no prefetch ahead (their own tests)
+      native.on('model', (args) => modelMessage());
+      final client = await TajweedClient.create('qlk_v1_test');
+      final seen = <(int, int)>[];
+      final model = await client.model(onProgress: (d, t) => seen.add((d, t)));
+      expect(model.version, '4.0.0');
+      expect(seen, isEmpty);
+      // the progress id still goes with the call: the native side decides whether a download is needed
+      expect(native.calls.lastWhere((c) => c.$1 == 'model').$2[1], isA<int>());
+    });
+
+    test('cancelDownload() goes to the native side; the model() it ended is cancelled, and the next one opens',
+        () async {
+      final ended = Completer<void>();
+      native.on('model', (args) async {
+        native.emit(ProgressUpdate(callId: args[1]! as int, done: 10, total: 100));
+        await ended.future;
+        throw PlatformException(code: 'cancelled', message: "The model's download was cancelled.", details: [
+          'Call client.model() or client.prefetch() again: the download resumes where it stopped.',
+          'https://sdk.quranlab.ai/docs/errors#cancelled',
+        ]);
+      });
+      native.on('cancelDownload', (_) {
+        ended.complete();
+        return null;
+      });
+      final client = await TajweedClient.create('qlk_v1_test');
+      final seen = <(int, int)>[];
+      final call = client.model(onProgress: (d, t) => seen.add((d, t))).then<Object?>((m) => m, onError: (Object e) => e);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      await client.cancelDownload();
+      final got = await call;
+      expect(got, isA<TajweedError>().having((e) => e.code, 'code', TajweedErrorCode.cancelled));
+      expect((got as TajweedError).cause, isNull, reason: 'cancelled is one of the five codes of a call, no cause');
+      expect(seen, [(10, 100)]);
+      native.on('model', (_) => modelMessage());
+      expect((await client.model()).version, '4.0.0');
+      expect([for (final c in native.calls) c.$1], ['createClient', 'model', 'cancelDownload', 'model']);
+    });
+
+    test('cancelDownload() on a closed client does nothing', () async {
+      native.ok(['cancelDownload']);
+      final client = await TajweedClient.create('qlk_v1_test');
+      await client.close();
+      await client.cancelDownload();
+      expect(native.calls.where((c) => c.$1 == 'cancelDownload'), isEmpty);
     });
   });
 

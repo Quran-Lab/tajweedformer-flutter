@@ -13,7 +13,7 @@ import 'sharing.dart';
 /// never audio, text, names or device identifiers), and only Quran Lab can switch them off, from its signed config.
 /// Nor is there one for sharing: every learner is asked by the SDK, and the choice is theirs.
 class TajweedClientOptions {
-  const TajweedClientOptions({this.appId, this.appVersion, this.storage});
+  const TajweedClientOptions({this.appId, this.appVersion, this.storage, this.accelerator = true});
 
   /// The app's id as registered at sdk.quranlab.ai. Null: the app's own (the package name on Android, the bundle
   /// id on iOS, the package family name of a packaged Windows app, the GTK application id on Linux). A
@@ -29,6 +29,16 @@ class TajweedClientOptions {
   /// the web it is the web SDK's storage name instead (1 to 40 letters, digits, `.`, `_` or `-`): each name keeps its
   /// own model and sharing queue in the browser.
   final String? storage;
+
+  /// 4.2.2: whether the SDK may prepare and use the device's accelerator. True (the default): the CPU engine first,
+  /// then the accelerator once its build passed its tests on the device. False, on iOS (Apple SDK 4.1.1): the SDK
+  /// never downloads, compiles or tests the Neural Engine's build, never loads one prepared earlier, and every take runs
+  /// on the CPU engine; `backend` reads `cpu`. It is for an app whose takes all run on the CPU engine (its own checks
+  /// measured on the CPU engine's outputs): `TajweedSessionOptions(backend: 'cpu')` alone keeps a take on the CPU
+  /// engine but still lets the SDK prepare the accelerator in the background for a later `auto` take. Android has no
+  /// such switch: its NPU runs only when the app includes LiteRT itself, so an app keeps it off by not adding LiteRT.
+  /// Windows, Linux and the web have no accelerator: the CPU engine always runs, and the option changes nothing.
+  final bool accelerator;
 }
 
 /// The app's link to Quran Lab: the key, the signed config, registration, the install's lease, anonymous usage
@@ -79,6 +89,7 @@ class TajweedClient {
               appId: options.appId,
               appVersion: options.appVersion,
               storage: options.storage,
+              accelerator: options.accelerator,
             )));
         return _current = TajweedClient._(key, options);
       } finally {
@@ -105,11 +116,18 @@ class TajweedClient {
   ///
   /// [version] pins a model version (`4.0.0`); null takes the version Quran Lab serves this app. [onProgress]
   /// gets the bytes done and the total while the version Quran Lab serves is downloaded (a pinned [version]
-  /// downloads without progress). Errors: `needs_connection` (the SDK needs to reach Quran Lab to continue and got no
-  /// answer; its `cause.needs` is `model` when the model files are not on the device yet, `lease` when the model is
-  /// on the device and needs Quran Lab's answer to open), `download_failed` (Quran Lab or the CDN answered with a
-  /// failure: call again later), `storage_full`, `storage_failed`, `invalid_key`, `sdk_too_old`, `server_rejected` (a
-  /// refused key or app, a production key on an emulator or simulator), `model_unavailable` and the model's own.
+  /// downloads without progress). It is called only when there is something to download, the same on every
+  /// platform: a model that is already open comes back at once, and a build the native SDK has on the device (one
+  /// that [storage] lists) opens with no download ahead of it; [onProgress] is not called for either. A download that
+  /// was cut before it ended leaves its build in [storage]: that call completes it without progress, so call
+  /// [prefetch] with [onProgress] to show the rest. [cancelDownload] ends the call with `cancelled`.
+  ///
+  /// Errors: `needs_connection` (the SDK needs to reach Quran Lab to continue and got no answer; its `cause.needs` is
+  /// `model` when the model files are not on the device yet, `lease` when the model is on the device and needs Quran
+  /// Lab's answer to open), `download_failed` (Quran Lab or the CDN answered with a failure: call again later),
+  /// `storage_full`, `storage_failed`, `invalid_key`, `sdk_too_old`, `server_rejected` (a refused key or app, a
+  /// production key on an emulator or simulator), `model_unavailable`, `cancelled` ([cancelDownload]) and the
+  /// model's own.
   Future<TajweedModel> model({String? version, void Function(int done, int total)? onProgress}) async {
     _checkOpen();
     final p = _bridge.progress(onProgress);
@@ -122,7 +140,7 @@ class TajweedClient {
 
   /// Downloads and verifies the model ahead of use, without opening it, on whatever network the device has.
   /// Resumable; a no-op when everything is on the device. [onProgress] gets the bytes done and the total. Safe to
-  /// call at every app start.
+  /// call at every app start. [cancelDownload] ends the call with `cancelled`.
   Future<void> prefetch({void Function(int done, int total)? onProgress}) async {
     _checkOpen();
     final p = _bridge.progress(onProgress);
@@ -133,7 +151,25 @@ class TajweedClient {
     }
   }
 
-  /// What the SDK holds on disk.
+  /// Stops the model's download: every [model] and [prefetch] call of this client that has not returned yet ends
+  /// with the error `cancelled`, and the returned future completes once they have ended. What was downloaded stays on
+  /// the device, and the next [model] or [prefetch] resumes where the download stopped (or finds it complete). An
+  /// open model and its take are not touched; with no such call running it does nothing.
+  ///
+  /// Whether the transfer itself stops is the native SDK's to do:
+  /// - Android: it stops at once (the Android SDK's coroutine cancellation).
+  /// - iOS: a [model] download stops; a [prefetch] download, also the one [model] runs to report its `onProgress`,
+  ///   goes on to its end in the background, as the Apple SDK 4.1.0 carries every prefetch to its end.
+  /// - Windows, Linux and the web: the C SDK 4.1.0 and the web SDK 4.1.0 cannot stop a download short of [close], so
+  ///   the calls end at once and the bytes keep coming until the download is complete.
+  Future<void> cancelDownload() async {
+    if (_closed) return;
+    await guarded(() => _bridge.api.cancelDownload());
+  }
+
+  /// What the SDK holds on disk. It does not wait for a download on Android, iOS, Windows and Linux: on Windows and
+  /// Linux, while the plugin runs one, it reads the C SDK's storage folder itself by the C SDK's own rules, since the
+  /// C SDK's own call waits for the download's lock. The web SDK 4.1.0 answers it after a running download.
   Future<TajweedStorage> storage() => guarded(() async {
         final m = await _bridge.api.storage();
         return TajweedStorage._(
