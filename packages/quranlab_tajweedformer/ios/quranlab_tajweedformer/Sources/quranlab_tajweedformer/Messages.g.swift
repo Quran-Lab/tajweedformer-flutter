@@ -189,6 +189,9 @@ struct ClientOptionsMessage: Hashable, CustomStringConvertible {
   var appId: String? = nil
   var appVersion: String? = nil
   var storage: String? = nil
+  /// 4.2.2: false keeps the device's accelerator off (iOS: the Apple SDK's `TajweedClientOptions.accelerator`); null
+  /// is the SDK's default (on)
+  var accelerator: Bool? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -196,11 +199,13 @@ struct ClientOptionsMessage: Hashable, CustomStringConvertible {
     let appId: String? = nilOrValue(pigeonVar_list[0])
     let appVersion: String? = nilOrValue(pigeonVar_list[1])
     let storage: String? = nilOrValue(pigeonVar_list[2])
+    let accelerator: Bool? = nilOrValue(pigeonVar_list[3])
 
     return ClientOptionsMessage(
       appId: appId,
       appVersion: appVersion,
-      storage: storage
+      storage: storage,
+      accelerator: accelerator
     )
   }
   func toList() -> [Any?] {
@@ -208,13 +213,14 @@ struct ClientOptionsMessage: Hashable, CustomStringConvertible {
       appId,
       appVersion,
       storage,
+      accelerator,
     ]
   }
   static func == (lhs: ClientOptionsMessage, rhs: ClientOptionsMessage) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return MessagesPigeonInternal.deepEquals(lhs.appId, rhs.appId) && MessagesPigeonInternal.deepEquals(lhs.appVersion, rhs.appVersion) && MessagesPigeonInternal.deepEquals(lhs.storage, rhs.storage)
+    return MessagesPigeonInternal.deepEquals(lhs.appId, rhs.appId) && MessagesPigeonInternal.deepEquals(lhs.appVersion, rhs.appVersion) && MessagesPigeonInternal.deepEquals(lhs.storage, rhs.storage) && MessagesPigeonInternal.deepEquals(lhs.accelerator, rhs.accelerator)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -222,10 +228,11 @@ struct ClientOptionsMessage: Hashable, CustomStringConvertible {
     MessagesPigeonInternal.deepHash(value: appId, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: appVersion, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: storage, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: accelerator, hasher: &hasher)
   }
 
   public var description: String {
-    return "ClientOptionsMessage(appId: \(String(describing: appId)), appVersion: \(String(describing: appVersion)), storage: \(String(describing: storage)))"
+    return "ClientOptionsMessage(appId: \(String(describing: appId)), appVersion: \(String(describing: appVersion)), storage: \(String(describing: storage)), accelerator: \(String(describing: accelerator)))"
   }
 }
 
@@ -1800,9 +1807,14 @@ protocol TajweedHostApi {
   /// is already there, after its takes are cancelled; another key is `client_exists`.
   func createClient(key: String, options: ClientOptionsMessage) async throws
   func closeClient() async throws
-  /// Downloads (reporting to [progressId] when it is set), verifies and opens the model.
+  /// Opens the model, downloading and verifying it first when needed. With [progressId] (and no [version]) a download
+  /// reports its bytes to it; a model that is open, or a build the native SDK has on the device, opens with no
+  /// download ahead of it and no progress.
   func model(version: String?, progressId: Int64?) async throws -> ModelMessage
   func prefetch(progressId: Int64?) async throws
+  /// Ends the `model` and `prefetch` calls that have not returned, each with `cancelled`, and stops their download
+  /// where the native SDK can stop it (the files downloaded so far stay). Returns once those calls have ended.
+  func cancelDownload() async throws
   func storage() async throws -> StorageMessage
   func removeModels() async throws
   /// The SDK's diagnosis as JSON, the same fields on both platforms.
@@ -1886,7 +1898,9 @@ class TajweedHostApiSetup {
     } else {
       closeClientChannel.setMessageHandler(nil)
     }
-    /// Downloads (reporting to [progressId] when it is set), verifies and opens the model.
+    /// Opens the model, downloading and verifying it first when needed. With [progressId] (and no [version]) a download
+    /// reports its bytes to it; a model that is open, or a build the native SDK has on the device, opens with no
+    /// download ahead of it and no progress.
     let modelChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.quranlab_tajweedformer.TajweedHostApi.model\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       modelChannel.setMessageHandler { message, reply in
@@ -1921,6 +1935,23 @@ class TajweedHostApiSetup {
       }
     } else {
       prefetchChannel.setMessageHandler(nil)
+    }
+    /// Ends the `model` and `prefetch` calls that have not returned, each with `cancelled`, and stops their download
+    /// where the native SDK can stop it (the files downloaded so far stay). Returns once those calls have ended.
+    let cancelDownloadChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.quranlab_tajweedformer.TajweedHostApi.cancelDownload\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      cancelDownloadChannel.setMessageHandler { _, reply in
+        Task { @MainActor in
+          do {
+            try await api.cancelDownload()
+            reply(wrapResult(nil))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      cancelDownloadChannel.setMessageHandler(nil)
     }
     let storageChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.quranlab_tajweedformer.TajweedHostApi.storage\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {

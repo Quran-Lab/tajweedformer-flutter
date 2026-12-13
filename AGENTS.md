@@ -56,7 +56,7 @@ Copy the setup prompt from [sdk.quranlab.ai](https://sdk.quranlab.ai) and paste 
 
 - **What it is:** one Flutter plugin, `quranlab_tajweedformer`, for Android, iOS, Windows, Linux and the web. It is a
   thin layer over Quran Lab's SDKs 4.1 and carries no copy of any: on Android it depends on Maven
-  `ai.quranlab:tajweedformer` 4.1.1, on iOS on the Swift package `Quran-Lab/tajweedformer-apple` 4.1.0, on Windows and
+  `ai.quranlab:tajweedformer` 4.1.1, on iOS on the Swift package `Quran-Lab/tajweedformer-apple` 4.1.1, on Windows and
   Linux on the C SDK `Quran-Lab/tajweedformer-c` 4.1.0 (exactly these versions, the ones it is built and tested with),
   and on the web on Quran Lab's hosted loader; it uses only their public API. The Dart API has the native
   SDKs' names and shapes: a `TajweedClient` (the app's key, one per process), a `TajweedModel` (a verified model
@@ -97,7 +97,7 @@ Flutter's Swift Package Manager integration (on by default since Flutter 3.44; o
 | | |
 | - | - |
 | **Key** | A key from [sdk.quranlab.ai](https://sdk.quranlab.ai): an apps key for your app's Android package name and iOS bundle id, a desktop key for Windows and Linux, a web key for your site's origins. On the Android emulator and the iOS Simulator, a development key: Quran Lab leases the Core's emulator and Simulator builds to development keys only. |
-| **Android** | Android 8.0 (API 26) or later: `minSdk = 26`. Phones and tablets are `arm64-v8a` and `armeabi-v7a`; `x86_64` runs the CPU engine only, on the emulator and x86 Chromebooks. The plugin brings `ai.quranlab:tajweedformer:4.1.1`; do not add it yourself. On your key's page, under "Signing certificates (SHA-256)", add the app signing key certificate and the upload key certificate: until you do, your installs are not hardware-verified for your app. At 4.0's launch every phone runs the Core's CPU engine. |
+| **Android** | Android 8.0 (API 26) or later: `minSdk = 26`. Phones and tablets are `arm64-v8a` and `armeabi-v7a`; `x86_64` runs the CPU engine only, on the emulator and x86 Chromebooks. The plugin brings `ai.quranlab:tajweedformer:4.1.2`; do not add it yourself. On your key's page, under "Signing certificates (SHA-256)", add the app signing key certificate and the upload key certificate: until you do, your installs are not hardware-verified for your app. At 4.0's launch every phone runs the Core's CPU engine. |
 | **iOS** | iOS 15 or later on Apple silicon (devices and the arm64 simulator), Xcode 16 or later, and Flutter's Swift Package Manager integration (the Apple SDK ships only as a Swift package). `NSMicrophoneUsageDescription` in `Info.plist`. The App Attest capability: with it an install is hardware-verified, may use the Neural Engine, and uploads shared recordings. Exclude x86_64 from Simulator builds (`EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64`): the Core is arm64 only. |
 | **Windows** | Windows 10 or later, x64, with Visual Studio's C++ tools. The plugin bundles the C SDK's release (`tajweedformer.dll`, the Core `qlcore.dll`, `libwinpthread-1.dll`, checked by SHA-256) beside your program. An app without a package identity passes `TajweedClientOptions(appId: ...)`, the id registered for its desktop key. The C SDK has no microphone: `model.listen()` is `runtime_unsupported`; capture with `quranlab_tajweedformer_record` or push your own audio. The model runs on the Core's CPU engine. |
 | **Linux** | x86-64. The plugin builds the C SDK from its public source at its release tag, over the Core's published `qlcore.so`: the build machine needs git and the libcurl and OpenSSL 3 development files. The app id is the runner's GTK application id. No microphone and the CPU engine only, as on Windows. |
@@ -240,11 +240,21 @@ The anonymous count of each ayah in the daily statistics comes only from the tak
 
 - `TajweedClient.create(key, options: ...)` makes the process's one client. The same key again gives the same
   client (also after a hot restart); another key while one is open is `client_exists`. `TajweedClientOptions`
-  takes `appId`, `appVersion` and `storage`.
+  takes `appId`, `appVersion`, `storage` and (4.2.2) `accelerator`: `false` keeps the Neural Engine off on iOS (no
+  download, compile or test of its build, every take on the CPU engine), for an app whose takes all run on the CPU
+  engine. Android has no such switch (its NPU needs the app's own LiteRT), and Windows, Linux and the web have no
+  accelerator.
 - `client.model(onProgress: (done, total) {...})` gives the model version Quran Lab's signed config recommends for
   this app, downloading and verifying it on the first call and reporting the download's bytes; `version: '4.0.0'`
-  pins a version. `client.prefetch()` downloads ahead of use. Downloads use whatever network the device has: nothing
-  waits for Wi-Fi.
+  pins a version. `onProgress` is called only while bytes download: a model that is open comes back at once, and a
+  build the device already has (one that `client.storage()` lists) opens with no download ahead of it and no
+  progress, on every platform. `client.prefetch()` downloads ahead of use. Downloads use whatever network the device
+  has: nothing waits for Wi-Fi.
+- `client.cancelDownload()` stops the model's download: the `model()` and `prefetch()` calls running end with
+  `cancelled`, and what was downloaded stays for the next call, which resumes from there. On Android the transfer
+  stops at once; on iOS a `model()` download stops while a `prefetch()` download goes on to its end in the background;
+  the C SDK and the web SDK cannot stop a download yet, so there the calls end at once and the download goes on to its
+  end, and a call made meanwhile joins it with its own progress.
 - `model.contexts`, `model.defaultContext` and `model.chunkMs(context)` say which response times the model has;
   `TajweedSessionOptions(context: ...)` picks one for a take.
 - `client.diagnose()` answers "why does it not work" in one object (`.json` for a bug report): the SDK version, the
@@ -332,7 +342,7 @@ own switch, for every app (a platform not offered yet, or an incident), never th
 
 | | Android | iOS | Windows | Linux | Web |
 |-|-|-|-|-|-|
-| SDK underneath | Android SDK 4.1.1 | Apple SDK 4.1.0 | C SDK 4.1.0 | C SDK 4.1.0, built from source | web SDK 4.1, hosted loader |
+| SDK underneath | Android SDK 4.1.1 | Apple SDK 4.1.1 | C SDK 4.1.0 | C SDK 4.1.0, built from source | web SDK 4.1, hosted loader |
 | Key | apps key | apps key | desktop key | desktop key | web key |
 | `model.listen()` (microphone) | yes | yes | no: `runtime_unsupported` | no: `runtime_unsupported` | yes |
 | Engine | CPU; the NPU with LiteRT (optional) | CPU; the Neural Engine on attested installs | CPU | CPU | CPU (WebAssembly) |
@@ -393,7 +403,8 @@ documented value, never a silent one:
   it has ended. `sharing.items()` has no duration or size.
 - Calls that wait for the network or for a download (the model, `prefetch()`, `storage()`, `diagnose()`, sharing's
   `items()`, `summary()`, `setOn()` and `delete()`, and the window leaving and regaining the foreground) run on the
-  plugin's own isolates, never on the UI's.
+  plugin's own isolates, never on the UI's. `storage()` does not wait for a download: while one runs, the plugin reads
+  the C SDK's storage folder itself, by the C SDK's own rules.
 
 **The web.** The plugin loads Quran Lab's hosted loader, the same one the npm package `@quran-lab/tajweedformer`
 loads, through `dart:js_interop`. The engine, the model, its lease and its storage live in Quran Lab's frame on your

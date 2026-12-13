@@ -11,10 +11,12 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../download_calls.dart';
 import '../errors.dart';
 import '../host.dart';
 import '../messages.g.dart';
 import 'app_identity.dart';
+import 'disk_storage.dart';
 import 'engine.dart';
 import 'native.dart';
 import 'sharing_ui.dart';
@@ -37,6 +39,26 @@ class FfiHost with WidgetsBindingObserver implements TajweedHost {
 
   /// The calls on short-lived isolates that use the Client: [closeClient] waits for them before it frees it.
   final Set<Future<void>> _inFlight = {};
+
+  /// The model() and prefetch() calls running now, which [cancelDownload] ends (plugin 4.2.2).
+  final DownloadCalls _downloads = DownloadCalls();
+
+  /// The C SDK's calls running now that hold the Client's lock to their end (tf_client_prefetch on its isolate,
+  /// tf_client_model on the engine's), also after [cancelDownload] let their Dart call go: while one does,
+  /// [storage] reads the C SDK's folder itself instead of waiting for the lock.
+  int _locked = 0;
+
+  /// The C SDK's storage folder: the app's own (`TajweedClientOptions.storage`), else the C SDK's default for the app
+  /// id. Null when neither is known: [storage] then waits for the C SDK's call.
+  String? _storageDir;
+
+  /// Tests: what the engine isolate answers, without one (a stand-in for the Model's calls).
+  @visibleForTesting
+  Future<Object?> Function(String op, List<Object?> args)? engineForTest;
+
+  /// Tests: the C SDK's storage folder.
+  @visibleForTesting
+  set storageDirForTest(String? dir) => _storageDir = dir;
 
   /// The lifecycle calls, one after the other in the order the app's state changed.
   Future<void> _lifecycle = Future.value();
@@ -129,6 +151,8 @@ class FfiHost with WidgetsBindingObserver implements TajweedHost {
   }
 
   Future<T> _call<T>(String op, [List<Object?> args = const []]) async {
+    final stand = engineForTest;
+    if (stand != null) return (await stand(op, args)) as T;
     final engine = _engine ?? await _engineFor(_c);
     final id = _nextCall++;
     final done = Completer<Object?>();
@@ -160,6 +184,7 @@ class FfiHost with WidgetsBindingObserver implements TajweedHost {
 
   @override
   Future<void> createClient(String key, ClientOptionsMessage options) async {
+    // options.accelerator (4.2.2) changes nothing here: the C SDK runs the CPU engine only
     if (!_keyFormat.hasMatch(key)) {
       throw const TajweedError(TajweedErrorCode.invalidArgument, 'Invalid argument: key: this is not a Quran Lab key (qlk_v1_...).',
           fix: "Pass your app's desktop key from sdk.quranlab.ai.");
@@ -175,6 +200,7 @@ class FfiHost with WidgetsBindingObserver implements TajweedHost {
             fix: 'Keep the one client and reuse it; close it before making one with another key.');
       }
       // the same key again: Dart restarted (a hot restart) or a second engine asks; its takes are gone
+      _storageDir = _storageOf(options, options.appId ?? AppIdentity.appId());
       if (_client == nullptr) {
         _client = Pointer<TfClient>.fromAddress(existing);
       } else {
@@ -215,6 +241,7 @@ class FfiHost with WidgetsBindingObserver implements TajweedHost {
       final c = tf.tf_client_create2(o, ext);
       if (c == nullptr) throw n.lastError();
       _client = c;
+      _storageDir = _storageOf(options, id);
       n.setSlot(TfNative.slotKey, fp);
       n.setSlot(TfNative.slotClient, c.address);
     } finally {
@@ -250,6 +277,13 @@ class FfiHost with WidgetsBindingObserver implements TajweedHost {
       calloc.free(p);
     }
     _clientStrings.clear();
+  }
+
+  /// The folder the C SDK keeps its files in for these options.
+  static String? _storageOf(ClientOptionsMessage options, String? appId) {
+    final own = options.storage;
+    if (own != null && own.isNotEmpty) return own;
+    return appId == null ? null : defaultStorageDir(appId);
   }
 
   /// FNV-1a 64 of the key: enough to tell the same key again, kept in the process instead of the key.
@@ -327,26 +361,81 @@ class FfiHost with WidgetsBindingObserver implements TajweedHost {
     _attach();
   }
 
+  /// Plugin 4.2.2: the download with progress runs only when no model is open on the engine isolate and the C SDK's
+  /// storage lists no build (or a prefetch still runs, whose progress the call then joins); otherwise tf_client_model
+  /// opens what is on the disk, with no prefetch ahead of it and no progress. 4.2.1 ran tf_client_prefetch first in every case, which asks for the config, the manifest and the
+  /// lease, and downloads and tries a newer build inside the call, before the model could open.
   @override
   Future<ModelMessage> model(String? version, int? progressId) async {
     final c = _c;
-    if (progressId != null && version == null) await _prefetch(c, progressId);
-    return _call<ModelMessage>('model', [version]);
+    return _downloads.run((call) async {
+      if (progressId != null && version == null && !await _call<bool>('modelOpen') &&
+          (_running != null || (await storage()).models.isEmpty)) {
+        call.check();
+        await _prefetch(c, progressId);
+      }
+      call.check();
+      return _locking(() => _call<ModelMessage>('model', [version]));
+    });
   }
 
   @override
-  Future<void> prefetch(int? progressId) => _prefetch(_c, progressId);
+  Future<void> prefetch(int? progressId) {
+    final c = _c;
+    return _downloads.run((_) => _prefetch(c, progressId));
+  }
 
-  /// The download on its own isolate, its progress sent at most every 100 ms and always at the end.
+  /// The C SDK 4.1.0 has no way to stop a download short of tf_client_destroy: the calls end now with `cancelled`, and
+  /// the download goes on to its end (a later call finds it complete, or waits for it while it runs).
+  @override
+  Future<void> cancelDownload() async => _downloads.cancelAll();
+
+  /// A C SDK call that holds the Client's lock to its end, counted while it runs.
+  Future<T> _locking<T>(Future<T> Function() body) {
+    _locked++;
+    final f = Future<T>.sync(body);
+    f.then<void>((_) {}, onError: (Object _) {}).whenComplete(() => _locked--);
+    return f;
+  }
+
+  /// The C SDK's prefetch running now, and the calls its progress goes to.
+  _Prefetch? _running;
+
+  /// The download on its own isolate, its progress sent at most every 100 ms and always at the end. A call while one
+  /// runs (also one whose own call [cancelDownload] ended) joins it: its progress goes to this call too, and its end
+  /// is this call's end.
   Future<void> _prefetch(Pointer<TfClient> c, int? progressId) async {
+    final joined = _running;
+    if (joined != null) {
+      if (progressId != null) joined.ids.add(progressId);
+      try {
+        return await joined.done;
+      } finally {
+        joined.ids.remove(progressId);
+      }
+    }
+    final run = _running = _Prefetch({?progressId});
     final updates = ReceivePort();
     updates.listen((Object? m) {
-      if (m is UpdateMessage) _updates.add(m);
+      if (m is List && m.length == 2) {
+        for (final id in run.ids.toList()) {
+          _updates.add(ProgressUpdate(callId: id, done: m[0] as int, total: m[1] as int));
+        }
+      }
     });
+    final done = Completer<void>();
+    run.done = done.future;
+    // a failure reaches every call that waits for it; with none waiting it is nobody's to report
+    unawaited(done.future.then<void>((_) {}, onError: (Object _) {}));
     try {
       // not waited for by closeClient: tf_client_destroy ends a download in flight itself
-      await _prefetchOff(_opener(), c.address, progressId, updates.sendPort);
+      await _locking(() => _prefetchOff(_opener(), c.address, updates.sendPort));
+      done.complete();
+    } catch (e, st) {
+      done.completeError(e, st);
+      rethrow;
     } finally {
+      if (identical(_running, run)) _running = null;
       // the progress sent before the end arrives before the port closes
       await Future<void>.delayed(Duration.zero);
       updates.close();
@@ -355,7 +444,11 @@ class FfiHost with WidgetsBindingObserver implements TajweedHost {
 
   @override
   Future<StorageMessage> storage() async {
-    // off the UI isolate: the call waits for the Client's lock, which a download holds to its end
+    // plugin 4.2.2: tf_client_storage_json would wait for the Client's lock, which a download holds to its end, so
+    // while one runs the C SDK's folder is read here, by the C SDK 4.1.0's own rules (disk_storage.dart)
+    final dir = _storageDir;
+    if (_locked > 0 && dir != null) return Isolate.run(() => storageOnDisk(dir));
+    // off the UI isolate: the call waits for the Client's lock, which a diagnosis or a removal can hold
     final r = await _offClient(_storageIn);
     final m = (jsonOfString(r.json) as Map?)?.cast<String, Object?>();
     if (m == null) throw r.error ?? const TajweedError(TajweedErrorCode.storageFailed, 'The storage could not be read.');
@@ -670,6 +763,13 @@ class FfiHost with WidgetsBindingObserver implements TajweedHost {
   Future<SharingSummaryMessage?> summary() => sharingSummary();
 }
 
+/// One tf_client_prefetch running, and the progress ids of the calls that wait for it.
+class _Prefetch {
+  _Prefetch(this.ids);
+  final Set<int> ids;
+  late Future<void> done;
+}
+
 // ---- the calls that wait (the network, a request in flight), each on a short-lived isolate ----
 //
 // Top-level, so that what crosses to the isolate is how to open the libraries, the Client's address and the call.
@@ -714,22 +814,22 @@ TajweedError? _deleteIn(TfNative n, Pointer<TfClient> c) => n.tf.tf_sharing_dele
 
 void _removeModelsIn(TfNative n, Pointer<TfClient> c) => n.check(n.tf.tf_client_remove_models(c));
 
-Future<void> _prefetchOff(TfNative Function() open, int client, int? progressId, SendPort to) => Isolate.run(() {
+/// tf_client_prefetch on a short-lived isolate, its progress sent to [to] as `[done, total]` at most every 100 ms and
+/// always at the end. Always with a callback: a call that joins later may want the progress.
+Future<void> _prefetchOff(TfNative Function() open, int client, SendPort to) => Isolate.run(() {
       final n = open();
       final o = calloc<TfPrefetchOptions>();
       NativeCallable<Void Function(Pointer<Void>, LongLong, LongLong)>? cb;
       try {
-        if (progressId != null) {
-          var last = -1;
-          cb = NativeCallable<Void Function(Pointer<Void>, LongLong, LongLong)>.isolateLocal(
-              (Pointer<Void> _, int done, int total) {
-            final now = DateTime.now().millisecondsSinceEpoch;
-            if (done < total && now - last < 100) return;
-            last = now;
-            to.send(ProgressUpdate(callId: progressId, done: done, total: total));
-          });
-          o.ref.on_progress = cb.nativeFunction;
-        }
+        var last = -1;
+        cb = NativeCallable<Void Function(Pointer<Void>, LongLong, LongLong)>.isolateLocal(
+            (Pointer<Void> _, int done, int total) {
+          final now = DateTime.now().millisecondsSinceEpoch;
+          if (done < total && now - last < 100) return;
+          last = now;
+          to.send([done, total]);
+        });
+        o.ref.on_progress = cb.nativeFunction;
         if (n.tf.tf_client_prefetch(Pointer<TfClient>.fromAddress(client), o) < 0) throw n.lastError();
       } finally {
         cb?.close();

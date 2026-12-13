@@ -1,3 +1,8 @@
+## 4.2.2 (not released)
+
+With `quranlab_tajweedformer` 4.2.2, over the native SDKs 4.1.2 (Android), 4.1.1 (iOS, Windows and Linux) and the
+web SDK 4.1.2. No change to the microphone helper.
+
 ## 4.2.1 (2026-12-09)
 
 With `quranlab_tajweedformer` 4.2.1: on Android the plugin's own `model.listen()` no longer loses audio while the

@@ -1,5 +1,66 @@
 # Changelog
 
+## 4.2.2
+
+`quranlab_tajweedformer` 4.2.2 and `quranlab_tajweedformer_record` 4.2.2.
+
+Over TajweedFormer for Android 4.1.2, TajweedFormer for iOS 4.1.1 and, on Windows and Linux, TajweedFormer for Windows
+and Linux (the C SDK) 4.1.1, each at exactly that version; on the web over the web SDK 4.1.2, which Quran Lab serves at
+the same address. No change is needed in an app: `accelerator` and `cancelDownload()` are additions.
+
+- **The engine keeps pace on a busy device.** Android, iOS, Windows and Linux run the Quran Lab Core 4.1.1-c4 (the
+  native SDKs 4.1.2, 4.1.1 and 4.1.1). Up to 4.2.1 every step of a chunk waited for the slowest of the engine's
+  threads to get a CPU core, so on a busy device a chunk could take seconds where it needs milliseconds (one take on a
+  Galaxy S22 stalled for 22.7 seconds). Now a step ends as soon as its work is done. The output is the same bit for
+  bit.
+- **Each developer key opens only its own builds.** An app whose debug build uses its development key and whose release
+  build uses its production key shares one storage folder on a device. Every native SDK now keeps the stored config
+  and the model in use per key, so the release build never opens a build that only the development key's config named
+  (a beta build on a stable key). Model files stay shared, so a build both keys use is downloaded once.
+- **Android: phones whose key store cannot attest get the model.** Up to 4.2.1 such a phone (a Redmi Note 9 on Android
+  10) never got its install key, so the model never came, with `storage_failed`. The Android SDK 4.1.2 now makes the key
+  without the attestation challenge there, and StrongBox falls back to the TEE on any failure.
+- **`TajweedClientOptions(accelerator: false)` keeps the Neural Engine off on iOS.** The plugin passes it to the Apple
+  SDK 4.1.1, which then never downloads, compiles or tests the Neural Engine's build, never loads one prepared
+  earlier, and runs every take on the CPU engine; `backend` reads `cpu`. It is for an app whose takes all run on the
+  CPU engine: `backend: 'cpu'` alone keeps a take there but still lets the SDK prepare the accelerator in the
+  background. The default (`true`) is unchanged. Android has no such switch (its NPU runs only with the app's own
+  LiteRT), and Windows, Linux and the web have no accelerator, so there the option changes nothing. The iOS side now
+  builds on the Apple SDK 4.1.1.
+- **Android: `cancel()` no longer ends the app's process while the take's streams are listened to.** The Android
+  SDK ends a take's chunk stream with an error: `cancelled` after `cancel()`, and the take's own error when the take
+  fails. Up to 4.2.1 the plugin let that error escape its stream listener, and Android ended the app's process with
+  `FATAL EXCEPTION: DefaultDispatcher-worker` right after `cancel()` had returned to Dart. Now the take's `chunks` and
+  `events` streams close as they do on iOS, and the process can start the next take. A take's error still reaches
+  Dart from `finish()`. Reported in tajweedformer-flutter#1.
+- **`client.model(onProgress: ...)` downloads only when there is something to download.** Up to 4.2.1 a call with
+  `onProgress` ran `prefetch()` first on every platform, also with the model already open or on the device. On
+  Android, Windows, Linux and the web that prefetch asked Quran Lab for the config or a lease and, when Quran Lab named
+  a newer build, downloaded that whole build before `model()` returned. Now a model that is open comes back at once,
+  and a build the native SDK has on the device (one that `client.storage()` lists) opens with no download ahead of
+  it; the native SDK keeps updating it in the background as before. `onProgress` is called only while bytes
+  download, on every platform: for a model that is open or on the device it is not called at all. A download that
+  was cut before it ended leaves its build in `storage()`, so `model()` completes it without progress (except on iOS,
+  where `storage()` lists only whole builds): call `prefetch(onProgress: ...)` to show the rest.
+- **`client.cancelDownload()` stops the model's download.** The `model()` and `prefetch()` calls running end with
+  `cancelled`, and what was downloaded stays on the device: the next `model()` or `prefetch()` resumes from there. An
+  open model and its take are not touched. Until now an app had to close the client to stop a download. How far the
+  stop reaches is the native SDK's:
+  - Android: the transfer stops at once (the Android SDK's coroutine cancellation).
+  - iOS: a `model()` download stops. A `prefetch()` download, also the one `model(onProgress: ...)` runs, goes on to
+    its end in the background, as the Apple SDK 4.1.1 carries every prefetch to its end.
+  - Windows, Linux and the web: the C SDK 4.1.1 and the web SDK 4.1.2 cannot stop a download short of closing the
+    client. The calls end at once and the download goes on to its end; a `model()` or `prefetch()` called meanwhile
+    joins it, with its own progress, instead of waiting behind it.
+- **Windows and Linux: `client.storage()` answers during a download.** The C SDK's storage call waits for the
+  client's lock, which a download holds to its end (and `model()` through the model's open). While the plugin runs a
+  download, `storage()` now reads the C SDK's storage folder itself, by the C SDK 4.1.1's own rules, and answers at
+  once; otherwise the C SDK answers as before. On the web, `storage()` still waits for a running download.
+- `onProgress` reports bytes only. Phases of a cold start (connecting, a switch to a backup server, verifying,
+  opening) are not reported yet: no native SDK reports them so far.
+
+**`quranlab_tajweedformer_record` 4.2.2:** With `quranlab_tajweedformer` 4.2.2, over the native SDKs 4.1.2 (Android), 4.1.1 (iOS, Windows and Linux) and the web SDK 4.1.2. No change to the microphone helper.
+
 ## 4.2.1
 
 `quranlab_tajweedformer` 4.2.1 and `quranlab_tajweedformer_record` 4.2.1.

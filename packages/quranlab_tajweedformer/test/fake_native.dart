@@ -53,7 +53,7 @@ class FakeNative {
   void reset() {
     for (final m in [
       'createClient', 'closeClient', 'model', 'prefetch', 'storage', 'removeModels', 'diagnose', 'modelBackend',
-      'closeModel', 'openSession', 'push', 'finish', 'cancel', 'sessionBackend', 'reportRecited',
+      'closeModel', 'openSession', 'push', 'finish', 'cancel', 'sessionBackend', 'reportRecited', 'cancelDownload',
       'referenceIsDownloaded', 'referenceFetch', 'referenceUnits', 'referenceWords', 'referenceCrossAyah',
       'referenceNames', 'sharingState', 'sharingSetOn', 'sharingAsk',
       'sharingFeed', 'sharingItems', 'sharingSummary', 'sharingDelete', 'sharingSetWording', 'sharingSetTheme',

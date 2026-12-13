@@ -13,12 +13,12 @@ cmake_minimum_required(VERSION 3.14)
 set(PROJECT_NAME "quranlab_tajweedformer")
 project(${PROJECT_NAME} LANGUAGES C CXX)
 
-set(QURANLAB_C_SDK_VERSION "4.1.0")
-# the release tag 4.1.0 of github.com/Quran-Lab/tajweedformer-c
-set(QURANLAB_C_SDK_COMMIT "4940a2581fabc06deabff3e129c8aae74a8fb153")
+set(QURANLAB_C_SDK_VERSION "4.1.1")
+# the release tag 4.1.1 of github.com/Quran-Lab/tajweedformer-c
+set(QURANLAB_C_SDK_COMMIT "b300edea76da70784572b5351d183604598375e0")
 set(QURANLAB_CORE_URL "https://cdn.quranlab.ai/sdk/native/${QURANLAB_C_SDK_VERSION}/qlcore-${QURANLAB_C_SDK_VERSION}-linux-x64.tar.gz")
-# the Core 4.1.0-c4, whose qlcore.so is 71aff23b897bd503d1f693a945b8f2faa5dfc337d51430c2644c85d640f54cca
-set(QURANLAB_CORE_SHA256 "46a2c983ba6c416cef7582bef46db516902cef7693880a55e8960bf33a402f3e")
+# the Core 4.1.1-c4, whose qlcore.so is e7825abd31995d8221d346367f459507da6e24880370f6769fc6d89c34e4b163
+set(QURANLAB_CORE_SHA256 "f494c84619501ad81ef602493e4a005a15c200309b2158fd732f2361ca64ce88")
 
 if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
   message(FATAL_ERROR "quranlab_tajweedformer: the C SDK and the Core run on Linux x86-64 only")
