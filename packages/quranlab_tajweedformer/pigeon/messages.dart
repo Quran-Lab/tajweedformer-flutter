@@ -33,6 +33,10 @@ class ClientOptionsMessage {
   String? appId;
   String? appVersion;
   String? storage;
+
+  /// 4.2.2: false keeps the device's accelerator off (iOS: the Apple SDK's `TajweedClientOptions.accelerator`); null
+  /// is the SDK's default (on)
+  bool? accelerator;
 }
 
 class BackendMessage {
@@ -389,12 +393,19 @@ abstract class TajweedHostApi {
   @async
   void closeClient();
 
-  /// Downloads (reporting to [progressId] when it is set), verifies and opens the model.
+  /// Opens the model, downloading and verifying it first when needed. With [progressId] (and no [version]) a download
+  /// reports its bytes to it; a model that is open, or a build the native SDK has on the device, opens with no
+  /// download ahead of it and no progress.
   @async
   ModelMessage model(String? version, int? progressId);
 
   @async
   void prefetch(int? progressId);
+
+  /// Ends the `model` and `prefetch` calls that have not returned, each with `cancelled`, and stops their download
+  /// where the native SDK can stop it (the files downloaded so far stay). Returns once those calls have ended.
+  @async
+  void cancelDownload();
 
   @async
   StorageMessage storage();

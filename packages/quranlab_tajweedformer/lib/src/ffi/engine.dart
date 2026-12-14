@@ -122,6 +122,9 @@ class _Engine {
     switch (op) {
       case 'model':
         return _model(a[0] as String?);
+      case 'modelOpen':
+        // plugin 4.2.2: client.model(onProgress:) runs no download ahead of a model that is open
+        return model != nullptr;
       case 'modelBackend':
         return _modelBackend();
       case 'closeModel':

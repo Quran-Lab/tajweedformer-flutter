@@ -113,6 +113,60 @@ final class SessionHost: @unchecked Sendable {
     }
 }
 
+/// The `model` and `prefetch` calls running now (plugin 4.2.2), each in a Task of its own so that `cancelDownload` can
+/// cancel it. The Apple SDK 4.1.0 ends a cancelled call at once with `cancelled`. A `model(version:)` download then
+/// stops, and its files stay for the next call; a `prefetch` download goes on to its end in the background, as the SDK
+/// carries every prefetch's download to its end when its caller stops waiting.
+final class Downloads: @unchecked Sendable {
+    static let shared = Downloads()
+    private struct Entry {
+        let cancel: @Sendable () -> Void
+        let ended: @Sendable () async -> Void
+    }
+    private let lock = NSLock()
+    private var next = 0
+    private var running: [Int: Entry] = [:]
+
+    private func add(_ e: Entry) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        next += 1
+        running[next] = e
+        return next
+    }
+
+    private func remove(_ id: Int) {
+        lock.lock()
+        running.removeValue(forKey: id)
+        lock.unlock()
+    }
+
+    /// [body] as a Task that `cancelAll` can cancel; a call it ended throws the plugin's `cancelled`.
+    func call<T: Sendable>(_ body: @escaping @Sendable () async throws -> T) async throws -> T {
+        let task = Task { try await body() }
+        let id = add(Entry(cancel: { task.cancel() }, ended: { _ = await task.result }))
+        defer { remove(id) }
+        do {
+            return try await task.value
+        } catch {
+            if task.isCancelled {
+                throw Wire.pluginError("cancelled", "The model's download was cancelled.",
+                                       fix: "Call client.model() or client.prefetch() again: the download resumes where it stopped.")
+            }
+            throw error
+        }
+    }
+
+    /// Cancels every call running now and returns once each has ended.
+    func cancelAll() async {
+        lock.lock()
+        let all = Array(running.values)
+        lock.unlock()
+        for e in all { e.cancel() }
+        for e in all { await e.ended() }
+    }
+}
+
 public final class TajweedFormerPlugin: NSObject, FlutterPlugin, TajweedHostApi {
     private var sink: PigeonEventSink<UpdateMessage>?
 
@@ -197,7 +251,9 @@ public final class TajweedFormerPlugin: NSObject, FlutterPlugin, TajweedHostApi 
             let o = TajweedClientOptions(
                 appId: options.appId,
                 appVersion: options.appVersion,
-                storage: options.storage.map { URL(fileURLWithPath: $0, isDirectory: true) }
+                storage: options.storage.map { URL(fileURLWithPath: $0, isDirectory: true) },
+                // 4.2.2 (Apple SDK 4.1.1): false keeps the Neural Engine off; nil is the SDK's default
+                accelerator: options.accelerator ?? true
             )
             let c = try TajweedClient(key: key, options: o)
             // a theme the app set before the Client: the SDK's own sheet and card take it too (Apple 4.0)
@@ -217,13 +273,18 @@ public final class TajweedFormerPlugin: NSObject, FlutterPlugin, TajweedHostApi 
         }
     }
 
+    /// Plugin 4.2.2: the download with progress runs only when no model is open and the SDK's `storage` lists no build
+    /// on the device (a read of its folder, no lock); otherwise `model(version:)` opens what the SDK has, with no
+    /// prefetch ahead of it and no progress.
     func model(version: String?, progressId: Int64?) async throws -> ModelMessage {
         try await sdk {
             let c = try client()
-            if let p = progressId, version == nil {
-                try await prefetchWithProgress(c, progressId: p)
+            let m = try await Downloads.shared.call { () async throws -> TajweedModel in
+                if let p = progressId, version == nil, Host.shared.model == nil, c.storage.models.isEmpty {
+                    try await self.prefetchWithProgress(c, progressId: p)
+                }
+                return try await c.model(version: version)
             }
-            let m = try await c.model(version: version)
             Host.shared.set(model: m)
             return await Wire.model(m)
         }
@@ -232,12 +293,19 @@ public final class TajweedFormerPlugin: NSObject, FlutterPlugin, TajweedHostApi 
     func prefetch(progressId: Int64?) async throws {
         try await sdk {
             let c = try client()
-            if let p = progressId {
-                try await prefetchWithProgress(c, progressId: p)
-            } else {
-                try await c.prefetch()
+            try await Downloads.shared.call {
+                if let p = progressId {
+                    try await self.prefetchWithProgress(c, progressId: p)
+                } else {
+                    try await c.prefetch()
+                }
             }
         }
+    }
+
+    /// Ends the `model` and `prefetch` calls running now; what they downloaded stays for the next call.
+    func cancelDownload() async throws {
+        await Downloads.shared.cancelAll()
     }
 
     /// The download with its progress sent to Dart at most every 100 ms, and always at the end.

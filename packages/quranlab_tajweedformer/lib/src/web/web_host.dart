@@ -15,6 +15,7 @@ import 'package:meta/meta.dart';
 import 'package:web/web.dart' as web;
 
 import '../delta.dart';
+import '../download_calls.dart';
 import '../errors.dart';
 import '../host.dart';
 import '../messages.g.dart';
@@ -36,6 +37,12 @@ class WebHost implements TajweedHost {
   final Map<int, _WebTake> _takes = {};
   JSObject? _client;
   JSObject? _model;
+
+  /// The model() and prefetch() calls running now, which [cancelDownload] ends (plugin 4.2.2).
+  final DownloadCalls _downloads = DownloadCalls();
+
+  /// The web SDK's prefetch running now, and the calls its progress goes to.
+  _WebPrefetch? _running;
 
   /// What survives a hot restart: the page's client and its key, on the page itself.
   static const _keep = '__quranlabTajweedFormerFlutter';
@@ -142,6 +149,7 @@ class WebHost implements TajweedHost {
 
   @override
   Future<void> createClient(String key, ClientOptionsMessage options) async {
+    // options.accelerator (4.2.2) changes nothing here: the web SDK runs the CPU engine only (WebAssembly)
     final api = await _api();
     final kept = globalContext.getProperty<JSAny?>(_keep.toJS);
     if (kept != null && kept.isA<JSObject>()) {
@@ -187,15 +195,25 @@ class WebHost implements TajweedHost {
     await _await(_call(c, 'close'));
   }
 
+  /// Plugin 4.2.2: the download with progress runs only when no model is open and the web SDK's storage lists no
+  /// build (or a prefetch still runs, whose progress the call then joins); otherwise the SDK's model() opens what the
+  /// browser holds, with no prefetch ahead of it and no progress. 4.2.1 ran prefetch first in every case, which takes a
+  /// lease (a request, and the bot check without one) and downloads a newer build inside the call.
   @override
   Future<ModelMessage> model(String? version, int? progressId) async {
     final c = _c;
-    if (progressId != null && version == null) await _prefetch(c, progressId);
-    final m = await _await(_call(c, 'model', [if (version != null) version.toJS])) as JSObject;
-    _model = m;
-    final kept = globalContext.getProperty<JSAny?>(_keep.toJS);
-    if (kept != null && kept.isA<JSObject>()) (kept as JSObject).setProperty('model'.toJS, m);
-    return _modelMessage(m);
+    return _downloads.run((call) async {
+      if (progressId != null && version == null && _model == null && (_running != null || (await storage()).models.isEmpty)) {
+        call.check();
+        await _prefetch(c, progressId);
+      }
+      call.check();
+      final m = await _await(_call(c, 'model', [if (version != null) version.toJS])) as JSObject;
+      _model = m;
+      final kept = globalContext.getProperty<JSAny?>(_keep.toJS);
+      if (kept != null && kept.isA<JSObject>()) (kept as JSObject).setProperty('model'.toJS, m);
+      return _modelMessage(m);
+    });
   }
 
   ModelMessage _modelMessage(JSObject m) {
@@ -232,26 +250,63 @@ class WebHost implements TajweedHost {
   }
 
   @override
-  Future<void> prefetch(int? progressId) => _prefetch(_c, progressId);
+  Future<void> prefetch(int? progressId) {
+    final c = _c;
+    return _downloads.run((_) => _prefetch(c, progressId));
+  }
 
+  /// The web SDK 4.1.0 has no way to stop a download short of closing the client: the calls end now with
+  /// `cancelled`, and the download goes on to its end in Quran Lab's frame (a later call joins it or finds it done).
+  @override
+  Future<void> cancelDownload() async => _downloads.cancelAll();
+
+  /// The web SDK's prefetch, its progress sent at most every 100 ms and at the end. A call while one runs (also one
+  /// whose own call [cancelDownload] ended) joins it: its progress goes to this call too, and its end is this call's.
   Future<void> _prefetch(JSObject c, int? progressId) async {
-    final o = JSObject();
-    if (progressId != null) {
-      var last = 0;
-      o.setProperty(
-          'onProgress'.toJS,
-          ((JSObject p) {
-            final done = _num(p, 'bytesDone') ?? 0, total = _num(p, 'bytesTotal') ?? 0;
-            final now = DateTime.now().millisecondsSinceEpoch;
-            if (done < total && now - last < 100) return;
-            last = now;
-            _updates.add(ProgressUpdate(callId: progressId, done: done, total: total));
-          }).toJS);
+    final joined = _running;
+    if (joined != null) {
+      if (progressId != null) joined.ids.add(progressId);
+      try {
+        return await joined.done;
+      } finally {
+        joined.ids.remove(progressId);
+      }
     }
-    final r = await _await(_call(c, 'prefetch', [o]));
-    if (progressId != null && r != null && r.isA<JSObject>()) {
-      final done = _num(r as JSObject, 'bytesDone') ?? 0, total = _num(r, 'bytesTotal') ?? done;
-      _updates.add(ProgressUpdate(callId: progressId, done: done, total: total));
+    final run = _running = _WebPrefetch({?progressId});
+    void report(int done, int total) {
+      for (final id in run.ids.toList()) {
+        _updates.add(ProgressUpdate(callId: id, done: done, total: total));
+      }
+    }
+
+    final o = JSObject();
+    var last = 0;
+    // always: a call that joins later may want the progress
+    o.setProperty(
+        'onProgress'.toJS,
+        ((JSObject p) {
+          final done = _num(p, 'bytesDone') ?? 0, total = _num(p, 'bytesTotal') ?? 0;
+          final now = DateTime.now().millisecondsSinceEpoch;
+          if (done < total && now - last < 100) return;
+          last = now;
+          report(done, total);
+        }).toJS);
+    final finished = Completer<void>();
+    run.done = finished.future;
+    // a failure reaches every call that waits for it; with none waiting it is nobody's to report
+    unawaited(finished.future.then<void>((_) {}, onError: (Object _) {}));
+    try {
+      final r = await _await(_call(c, 'prefetch', [o]));
+      if (r != null && r.isA<JSObject>()) {
+        final done = _num(r as JSObject, 'bytesDone') ?? 0, total = _num(r, 'bytesTotal') ?? done;
+        report(done, total);
+      }
+      finished.complete();
+    } catch (e, st) {
+      finished.completeError(e, st);
+      rethrow;
+    } finally {
+      if (identical(_running, run)) _running = null;
     }
   }
 
@@ -919,3 +974,10 @@ List<int> _ints(JSAny? v) {
 
 /// For tests: the JSON of a value.
 String jsonOfJs(JSAny? v) => jsonEncode(v.dartify());
+
+/// One prefetch of the web SDK running, and the progress ids of the calls that wait for it.
+class _WebPrefetch {
+  _WebPrefetch(this.ids);
+  final Set<int> ids;
+  late Future<void> done;
+}

@@ -6,6 +6,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,8 +35,8 @@ internal class SessionHost(
         private set
 
     private val collector: Job = scope.launch(work) {
-        val chunks = launch { session.chunks.collect { c -> val m = Sdk.chunk(c, encoder); withContext(main) { emit(ChunkUpdate(id, m)) } } }
-        val events = launch { session.events.collect { e -> val m = Sdk.event(e); withContext(main) { emit(EventUpdate(id, m)) } } }
+        val chunks = launch { collectToEnd(session.chunks) { c -> val m = Sdk.chunk(c, encoder); withContext(main) { emit(ChunkUpdate(id, m)) } } }
+        val events = launch { collectToEnd(session.events) { e -> val m = Sdk.event(e); withContext(main) { emit(EventUpdate(id, m)) } } }
         try {
             joinAll(chunks, events)
         } finally {
@@ -73,5 +76,22 @@ internal class SessionHost(
         collector.cancel()
         pusher.cancel()
         pushes.close()
+    }
+}
+
+/**
+ * Collects [flow] to its end, as the iOS plugin's streams end. The Android SDK's `chunks` flow ends by throwing:
+ * `cancelled` after `cancel()`, and the take's own error when the take fails. Thrown out of the collector, that error
+ * failed its job under the plugin's `SupervisorJob` scope, which has no handler, so Android killed the app's process
+ * (`FATAL EXCEPTION: DefaultDispatcher-worker`, tajweedformer-flutter#1). Here the stream simply ends, its
+ * `ClosedUpdate` follows, and the take's error reaches Dart through the call that asks for the take's end (`finish()`
+ * fails with it; `cancel()` returns). The collector's own cancellation (the plugin going away) still propagates.
+ */
+internal suspend fun <T> collectToEnd(flow: Flow<T>, each: suspend (T) -> Unit) {
+    try {
+        flow.collect { each(it) }
+    } catch (_: Throwable) {
+        // cancelled from outside: that is not the take's end, so it goes on up
+        currentCoroutineContext().ensureActive()
     }
 }

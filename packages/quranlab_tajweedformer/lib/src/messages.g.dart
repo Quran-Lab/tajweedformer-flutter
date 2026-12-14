@@ -102,6 +102,7 @@ class ClientOptionsMessage {
     this.appId,
     this.appVersion,
     this.storage,
+    this.accelerator,
   });
 
   String? appId;
@@ -110,11 +111,16 @@ class ClientOptionsMessage {
 
   String? storage;
 
+  /// 4.2.2: false keeps the device's accelerator off (iOS: the Apple SDK's `TajweedClientOptions.accelerator`); null
+  /// is the SDK's default (on)
+  bool? accelerator;
+
   List<Object?> _toList() {
     return <Object?>[
       appId,
       appVersion,
       storage,
+      accelerator,
     ];
   }
 
@@ -127,6 +133,7 @@ class ClientOptionsMessage {
       appId: result[0] as String?,
       appVersion: result[1] as String?,
       storage: result[2] as String?,
+      accelerator: result[3] as bool?,
     );
   }
 
@@ -139,7 +146,7 @@ class ClientOptionsMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(appId, other.appId) && _deepEquals(appVersion, other.appVersion) && _deepEquals(storage, other.storage);
+    return _deepEquals(appId, other.appId) && _deepEquals(appVersion, other.appVersion) && _deepEquals(storage, other.storage) && _deepEquals(accelerator, other.accelerator);
   }
 
   @override
@@ -148,7 +155,7 @@ class ClientOptionsMessage {
 
   @override
   String toString() {
-    return 'ClientOptionsMessage(appId: $appId, appVersion: $appVersion, storage: $storage)';
+    return 'ClientOptionsMessage(appId: $appId, appVersion: $appVersion, storage: $storage, accelerator: $accelerator)';
   }
 }
 
@@ -2004,7 +2011,9 @@ class TajweedHostApi {
     ;
   }
 
-  /// Downloads (reporting to [progressId] when it is set), verifies and opens the model.
+  /// Opens the model, downloading and verifying it first when needed. With [progressId] (and no [version]) a download
+  /// reports its bytes to it; a model that is open, or a build the native SDK has on the device, opens with no
+  /// download ahead of it and no progress.
   Future<ModelMessage> model(String? version, int? progressId) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.quranlab_tajweedformer.TajweedHostApi.model$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -2031,6 +2040,25 @@ class TajweedHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[progressId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// Ends the `model` and `prefetch` calls that have not returned, each with `cancelled`, and stops their download
+  /// where the native SDK can stop it (the files downloaded so far stay). Returns once those calls have ended.
+  Future<void> cancelDownload() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.quranlab_tajweedformer.TajweedHostApi.cancelDownload$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     _extractReplyValueOrThrow(
         pigeonVar_replyList,

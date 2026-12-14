@@ -138,6 +138,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # flutter-action unpacks the SDK with unzip, which windows-latest's Git Bash has lacked since 2026-12 (the 4.2.2
+      # candidate's Windows job stopped there): Info-ZIP's unzip from Chocolatey, whose bin folder is on the PATH
+      - name: unzip for flutter-action
+        shell: bash
+        run: command -v unzip > /dev/null || choco install unzip -y --no-progress
       - uses: subosito/flutter-action@v2
         with:
           channel: stable

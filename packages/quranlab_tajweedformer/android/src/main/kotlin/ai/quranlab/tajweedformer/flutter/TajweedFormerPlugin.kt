@@ -41,6 +41,9 @@ class TajweedFormerPlugin : FlutterPlugin, ActivityAware, TajweedHostApi {
         val sessions = ConcurrentHashMap<Long, SessionHost>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+        /** The `model()` and `prefetch()` calls running now, which `cancelDownload()` ends (plugin 4.2.2). */
+        val downloads = Downloads(scope)
+
         /** Every take ends (a hot restart, a closed client): the Dart objects that owned them are gone. */
         fun cancelSessions() {
             for (s in sessions.values) {
@@ -117,6 +120,8 @@ class TajweedFormerPlugin : FlutterPlugin, ActivityAware, TajweedHostApi {
         val held = Host.client != null
         val c = withContext(Dispatchers.IO) {
             try {
+                // options.accelerator (4.2.2) has no counterpart here: the Android SDK has no such switch, and its NPU
+                // runs only when the app includes LiteRT itself (the README)
                 TajweedClient(ctx, key, TajweedClientOptions(
                     appId = options.appId,
                     appVersion = options.appVersion,
@@ -141,18 +146,33 @@ class TajweedFormerPlugin : FlutterPlugin, ActivityAware, TajweedHostApi {
         withContext(Dispatchers.IO) { c.close() }
     }
 
+    /**
+     * Plugin 4.2.2: the download with progress runs only when no model is open and the SDK's `storage` lists no build
+     * on the device; otherwise the SDK's `model()` opens what it has, with no prefetch ahead of it and no progress.
+     */
     override suspend fun model(version: String?, progressId: Long?): ModelMessage = sdk {
         val c = client()
-        if (progressId != null && version == null) prefetchWithProgress(c, progressId)
-        val m = c.model(version)
+        val m = Host.downloads.model(
+            progress = progressId != null && version == null,
+            loaded = { Host.model != null },
+            onDevice = { withContext(Dispatchers.IO) { onDevice(c) } },
+            prefetch = { prefetchWithProgress(c, progressId!!) },
+            open = { c.model(version) },
+        )
         Host.model = m
         withContext(Dispatchers.Default) { Sdk.model(m) }
     }
 
+    /** A build of the model on the device, as the SDK's `storage` lists them (a read of its folder, no lock). */
+    private fun onDevice(c: TajweedClient): Boolean = (c.storage["models"] as? List<*>)?.isNotEmpty() == true
+
     override suspend fun prefetch(progressId: Long?) = sdk {
         val c = client()
-        if (progressId == null) c.prefetch() else prefetchWithProgress(c, progressId)
+        Host.downloads.call { if (progressId == null) c.prefetch() else prefetchWithProgress(c, progressId) }
     }
+
+    /** Ends the `model()` and `prefetch()` calls running now; the SDK keeps what they downloaded for the next call. */
+    override suspend fun cancelDownload() = sdk { Host.downloads.cancelAll() }
 
     /** The download with its progress sent to Dart at most every 100 ms, and always at the end. */
     private suspend fun prefetchWithProgress(c: TajweedClient, progressId: Long) {

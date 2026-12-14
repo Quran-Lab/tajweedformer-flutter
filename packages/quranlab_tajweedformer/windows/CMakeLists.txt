@@ -12,8 +12,8 @@ cmake_minimum_required(VERSION 3.14)
 set(PROJECT_NAME "quranlab_tajweedformer")
 project(${PROJECT_NAME} LANGUAGES C CXX)
 
-set(QURANLAB_C_SDK_VERSION "4.1.0")
-set(QURANLAB_C_SDK_SHA256 "36d9b65e2abe4b3c5c34f4126144353df4d8ea08103ad23cfa3229afce1ca3c7")
+set(QURANLAB_C_SDK_VERSION "4.1.1")
+set(QURANLAB_C_SDK_SHA256 "e01682a7136c6303e8a100fd9f9048271964834799edffad3096aff115557637")
 set(QURANLAB_C_SDK_URL
     "https://github.com/Quran-Lab/tajweedformer-c/releases/download/${QURANLAB_C_SDK_VERSION}/tajweedformer-${QURANLAB_C_SDK_VERSION}-windows-x64.zip")
 
