@@ -202,7 +202,12 @@ class FlutterError (
 data class ClientOptionsMessage (
   val appId: String? = null,
   val appVersion: String? = null,
-  val storage: String? = null
+  val storage: String? = null,
+  /**
+   * 4.2.2: false keeps the device's accelerator off (iOS: the Apple SDK's `TajweedClientOptions.accelerator`); null
+   * is the SDK's default (on)
+   */
+  val accelerator: Boolean? = null
 )
  {
   companion object {
@@ -210,7 +215,8 @@ data class ClientOptionsMessage (
       val appId = pigeonVar_list[0] as String?
       val appVersion = pigeonVar_list[1] as String?
       val storage = pigeonVar_list[2] as String?
-      return ClientOptionsMessage(appId, appVersion, storage)
+      val accelerator = pigeonVar_list[3] as Boolean?
+      return ClientOptionsMessage(appId, appVersion, storage, accelerator)
     }
   }
   fun toList(): List<Any?> {
@@ -218,6 +224,7 @@ data class ClientOptionsMessage (
       appId,
       appVersion,
       storage,
+      accelerator,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -228,7 +235,7 @@ data class ClientOptionsMessage (
       return true
     }
     val other = other as ClientOptionsMessage
-    return MessagesPigeonUtils.deepEquals(this.appId, other.appId) && MessagesPigeonUtils.deepEquals(this.appVersion, other.appVersion) && MessagesPigeonUtils.deepEquals(this.storage, other.storage)
+    return MessagesPigeonUtils.deepEquals(this.appId, other.appId) && MessagesPigeonUtils.deepEquals(this.appVersion, other.appVersion) && MessagesPigeonUtils.deepEquals(this.storage, other.storage) && MessagesPigeonUtils.deepEquals(this.accelerator, other.accelerator)
   }
 
   override fun hashCode(): Int {
@@ -236,10 +243,11 @@ data class ClientOptionsMessage (
     result = 31 * result + MessagesPigeonUtils.deepHash(this.appId)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.appVersion)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.storage)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.accelerator)
     return result
   }
   override fun toString(): String {
-    return "ClientOptionsMessage(appId=$appId, appVersion=$appVersion, storage=$storage)"
+    return "ClientOptionsMessage(appId=$appId, appVersion=$appVersion, storage=$storage, accelerator=$accelerator)"
   }
 }
 
@@ -1857,9 +1865,18 @@ interface TajweedHostApi {
    */
   suspend fun createClient(key: String, options: ClientOptionsMessage)
   suspend fun closeClient()
-  /** Downloads (reporting to [progressId] when it is set), verifies and opens the model. */
+  /**
+   * Opens the model, downloading and verifying it first when needed. With [progressId] (and no [version]) a download
+   * reports its bytes to it; a model that is open, or a build the native SDK has on the device, opens with no
+   * download ahead of it and no progress.
+   */
   suspend fun model(version: String?, progressId: Long?): ModelMessage
   suspend fun prefetch(progressId: Long?)
+  /**
+   * Ends the `model` and `prefetch` calls that have not returned, each with `cancelled`, and stops their download
+   * where the native SDK can stop it (the files downloaded so far stay). Returns once those calls have ended.
+   */
+  suspend fun cancelDownload()
   suspend fun storage(): StorageMessage
   suspend fun removeModels()
   /** The SDK's diagnosis as JSON, the same fields on both platforms. */
@@ -1984,6 +2001,24 @@ interface TajweedHostApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 api.prefetch(progressIdArg)
+                listOf(null)
+              } catch (exception: Throwable) {
+                MessagesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.quranlab_tajweedformer.TajweedHostApi.cancelDownload$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                api.cancelDownload()
                 listOf(null)
               } catch (exception: Throwable) {
                 MessagesPigeonUtils.wrapError(exception)

@@ -15,6 +15,7 @@ abstract interface class TajweedHost {
   Future<void> closeClient();
   Future<ModelMessage> model(String? version, int? progressId);
   Future<void> prefetch(int? progressId);
+  Future<void> cancelDownload();
   Future<StorageMessage> storage();
   Future<void> removeModels();
   Future<String> diagnose();

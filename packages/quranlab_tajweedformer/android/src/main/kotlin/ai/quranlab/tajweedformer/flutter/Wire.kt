@@ -277,6 +277,10 @@ internal object PluginErrors {
     fun runtimeUnsupported(detail: String): FlutterError = make("runtime_unsupported", "The SDK cannot run here: $detail.",
         "Run the app where the SDK is supported: Android 8.0 (API 26) or later, with the plugin attached to a Flutter engine.")
 
+    /** A `model()` or `prefetch()` that `client.cancelDownload()` ended (plugin 4.2.2). */
+    fun cancelled(): FlutterError = make("cancelled", "The model's download was cancelled.",
+        "Call client.model() or client.prefetch() again: the download resumes where it stopped.")
+
     /** A failure that is not the SDK's TajweedError (the SDK's public calls throw only that): the class, never a message. */
     fun engineFailed(t: Throwable): FlutterError = make("engine_failed", "The engine failed: ${t.javaClass.simpleName}.",
         "Call client.diagnose() and send the report to Quran Lab; a new session on the same model can be tried.")
